@@ -143,3 +143,22 @@ def test_question_file_is_valid_and_balanced() -> None:
         assert all((f.value is None) != (f.percent is None) for f in i.figures)
         assert bool(i.figures) == (i.kind in ("number", "mixed"))
         assert bool(i.cite_tickers) == (i.kind in ("text", "mixed"))
+
+
+def test_golden_pass_rule_allows_one_percent_and_reports_exact() -> None:
+    rounded = result("NVIDIA's revenue was $215.9 billion.", [cite("sql")])
+    number = item(kind="number", figures=(REVENUE,), tickers=())
+    assert not score(number, rounded, 1.0).passed  # dev rule: exact
+    golden = score(number, rounded, 1.0, TOLERANCE)
+    assert golden.passed and golden.figures_exact == 0 and golden.figures_within_1pct == 1
+
+
+def test_reference_passages_are_reported_not_required() -> None:
+    labelled = item(kind="text", figures=(), tickers=("NVDA",))
+    labelled.reference_chunks = ["NVDA-2026-1A-0063"]
+    other = Citation(kind="chunk", ref="NVDA-2026-1A-0064", ticker="NVDA", section="1A",
+                     quote_or_row="")  # fmt: skip
+    s = score(labelled, result("Export controls ...", [other]), 1.0)
+    assert s.passed and s.reference_cited is False
+    unlabelled = score(item(), result("71.07%", [cite("ratio"), cite("chunk")]), 1.0)
+    assert unlabelled.reference_cited is None

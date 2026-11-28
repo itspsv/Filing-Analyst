@@ -1,11 +1,14 @@
-"""Run the agent (LangGraph) on mixed questions and score each answer with code checks.
+"""Run the agent (LangGraph) on a question set and score each answer with code checks.
 
-passed = refused when it must, otherwise: not refused, every expected figure written exactly
-         (an exact unit change like "$132.175 billion" counts), a SQL or ratio citation behind
-         the figures, and a passage cited for every company the question needs text from.
-Expected figures come from DuckDB and compute_ratio (evals/agent_questions.jsonl), never an LLM.
+passed = refused when it must, otherwise: not refused, every expected figure written (exactly
+         for the dev set, within 1% for the golden set; an exact unit change like
+         "$132.175 billion" counts), a SQL or ratio citation behind the figures, and a passage
+         cited for every company the question needs text from.
+Expected figures come from DuckDB and compute_ratio, never an LLM. Two sets:
+  dev    evals/agent_questions.jsonl  10 questions the agent was tuned on in Week 3
+  golden evals/golden.jsonl           50 held-out questions (Week 4)
 
-    uv run python -m filing_analyst.evaluation.agent_eval [--limit 3] [--ids a01,a07]
+    uv run python -m filing_analyst.evaluation.agent_eval [--set golden] [--limit 3] [--ids g01]
 """
 
 import argparse
@@ -30,6 +33,11 @@ from filing_analyst.config import Settings
 from filing_analyst.llm import DailyBudgetExceeded, LLMClient, LLMError
 
 TOLERANCE = Decimal("0.01")  # "within 1%", reported next to exact matches
+# name -> (question file, pass tolerance, report prefix)
+SETS = {
+    "dev": ("agent_questions.jsonl", Decimal(0), "agent_report"),
+    "golden": ("golden.jsonl", TOLERANCE, "golden_report"),  # 1%, as CLAUDE.md section 9
+}
 PERCENT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*%")
 
 
@@ -37,6 +45,9 @@ class Figure(BaseModel):
     what: str
     value: float | None = None  # a SQL value in US dollars
     percent: str | None = None  # a compute_ratio result, e.g. "46.78%"
+    # where the expected figure comes from, so a test can recompute it from DuckDB:
+    # {"ticker", "label", "fiscal_year"} or {"ratio": name, "inputs": {name: {...}}}
+    source: dict | None = None
 
 
 class AgentItem(BaseModel):
@@ -47,6 +58,7 @@ class AgentItem(BaseModel):
     cite_tickers: list[str]
     must_refuse: bool
     why: str
+    reference_chunks: list[str] = []  # passages that answer a text part (reported, not passed)
 
 
 class AgentScore(BaseModel):
@@ -63,6 +75,7 @@ class AgentScore(BaseModel):
     figures_within_1pct: int
     figures_expected: int
     citations: dict[str, int]  # by kind: chunk, sql, ratio
+    reference_cited: bool | None = None  # None when the question lists no reference passages
     dropped_citations: int
     untraced_numbers: list[str]
     tools: list[str]
@@ -99,16 +112,22 @@ def figure_found(figure: Figure, answer: str, tolerance: Decimal = Decimal(0)) -
     return any(abs(w - target) <= tolerance * abs(target) for w in written)
 
 
-def score(item: AgentItem, result: AgentResult, seconds: float) -> AgentScore:
+def score(
+    item: AgentItem, result: AgentResult, seconds: float, tolerance: Decimal = Decimal(0)
+) -> AgentScore:
+    """tolerance decides the pass rule (0 = exact); exact and within-1% are always reported."""
     a = result.answer
     kinds = {k: sum(c.kind == k for c in a.citations) for k in ("chunk", "sql", "ratio")}
     exact = [figure_found(f, a.answer) for f in item.figures]
     near = [figure_found(f, a.answer, TOLERANCE) for f in item.figures]
+    passing = [figure_found(f, a.answer, tolerance) for f in item.figures]
+    cited_chunks = {c.ref for c in a.citations if c.kind == "chunk"}
+    reference = bool(cited_chunks & set(item.reference_chunks)) if item.reference_chunks else None
     problems = []
     if item.must_refuse != a.refused:
         problems.append("should refuse" if item.must_refuse else f"refused ({a.refusal_reason})")
     if not item.must_refuse and not a.refused:
-        missing = [f.what for f, ok in zip(item.figures, exact, strict=True) if not ok]
+        missing = [f.what for f, ok in zip(item.figures, passing, strict=True) if not ok]
         problems += [f"figure missing: {what}" for what in missing]
         if item.figures and not (kinds["sql"] or kinds["ratio"]):
             problems.append("figures without a SQL or ratio citation")
@@ -119,7 +138,7 @@ def score(item: AgentItem, result: AgentResult, seconds: float) -> AgentScore:
         passed=not problems, problems=problems, refused=a.refused,
         refusal_reason=a.refusal_reason, stop_reason=result.stop_reason,
         figures_exact=sum(exact), figures_within_1pct=sum(near),
-        figures_expected=len(item.figures), citations=kinds,
+        figures_expected=len(item.figures), citations=kinds, reference_cited=reference,
         dropped_citations=a.dropped_citations, untraced_numbers=result.untraced_numbers,
         tools=[s.tool for s in result.trace], llm_calls=a.steps, tokens=a.tokens,
         seconds=round(seconds, 2),
@@ -140,7 +159,11 @@ Run = Callable[[str, AgentClient, ToolRunner], AgentResult]
 
 
 def run_items(
-    items: Sequence[AgentItem], client: AgentClient, runner: ToolRunner, run: Run = run_graph
+    items: Sequence[AgentItem],
+    client: AgentClient,
+    runner: ToolRunner,
+    run: Run = run_graph,
+    tolerance: Decimal = Decimal(0),
 ) -> list[AgentScore]:
     scores = []
     for item in items:
@@ -152,7 +175,7 @@ def run_items(
         except LLMError as err:
             scores.append(failed(item, err, time.perf_counter() - started))
         else:
-            scores.append(score(item, result, time.perf_counter() - started))
+            scores.append(score(item, result, time.perf_counter() - started, tolerance))
         s = scores[-1]
         print(f"{s.qid} {s.kind:<6} {'PASS' if s.passed else 'FAIL'} {s.tokens:>6} tokens "
               f"{s.seconds:5.1f} s  tools {s.tools}  {'; '.join(s.problems)}")  # fmt: skip
@@ -168,6 +191,7 @@ def summarize(scores: Sequence[AgentScore]) -> dict:
         if group:
             by_kind[kind] = f"{sum(s.passed for s in group)}/{len(group)}"
     expected = sum(s.figures_expected for s in scores)
+    with_reference = [s for s in scores if s.reference_cited is not None]
     return {
         "questions": n,
         "passed": sum(s.passed for s in scores),
@@ -175,6 +199,8 @@ def summarize(scores: Sequence[AgentScore]) -> dict:
         "failed_runs": sum(s.error is not None for s in scores),
         "figures_exact": f"{sum(s.figures_exact for s in scores)}/{expected}",
         "figures_within_1pct": f"{sum(s.figures_within_1pct for s in scores)}/{expected}",
+        "reference_cited": f"{sum(bool(s.reference_cited) for s in with_reference)}"
+        f"/{len(with_reference)}",
         "untraced_numbers": sum(len(s.untraced_numbers) for s in scores),
         "dropped_citations": sum(s.dropped_citations for s in scores),
         "tokens_total": sum(s.tokens for s in scores),
@@ -186,7 +212,8 @@ def summarize(scores: Sequence[AgentScore]) -> dict:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Score the agent on mixed questions.")
+    parser = argparse.ArgumentParser(description="Score the agent on a question set.")
+    parser.add_argument("--set", choices=sorted(SETS), default="dev", help="question set")
     parser.add_argument("--model", default=None, help="override LLM_MODEL")
     parser.add_argument("--limit", type=int, default=None, help="only the first N questions")
     parser.add_argument("--ids", default=None, help="comma-separated qids, e.g. a01,a07")
@@ -194,17 +221,19 @@ def main() -> None:
     settings = Settings()
     if args.model:
         settings = settings.model_copy(update={"llm_model": args.model})
-    items = load_agent_items(settings.evals_dir / "agent_questions.jsonl")
+    file, tolerance, prefix = SETS[args.set]
+    items = load_agent_items(settings.evals_dir / file)
     if args.ids:
         items = [i for i in items if i.qid in args.ids.split(",")]
     items = items[: args.limit]
     search = load_default_search(settings)
     search("warm-up", None)  # model loading stays out of the timings
-    scores = run_items(items, LLMClient(settings), ToolRunner(search, settings.facts_db))
+    runner = ToolRunner(search, settings.facts_db)
+    scores = run_items(items, LLMClient(settings), runner, tolerance=tolerance)
     summary = summarize(scores)
     print(f"\n{settings.llm_model}: {json.dumps(summary, indent=2)}")
-    out = settings.evals_dir / f"agent_report_{settings.llm_model.split('/')[-1]}.json"
-    report = {"model": settings.llm_model, "summary": summary,
+    out = settings.evals_dir / f"{prefix}_{settings.llm_model.split('/')[-1]}.json"
+    report = {"model": settings.llm_model, "set": args.set, "summary": summary,
               "questions": [s.model_dump() for s in scores]}  # fmt: skip
     out.write_text(json.dumps(report, indent=2))
     print(f"report: {out}")
