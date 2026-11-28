@@ -162,3 +162,16 @@ def test_reference_passages_are_reported_not_required() -> None:
     assert s.passed and s.reference_cited is False
     unlabelled = score(item(), result("71.07%", [cite("ratio"), cite("chunk")]), 1.0)
     assert unlabelled.reference_cited is None
+
+
+def test_winner_in_the_first_sentence_is_reported_not_required() -> None:
+    """g33 (Pranav's review): a comparison answer should lead with the higher company."""
+    compare = item(kind="number", figures=(), tickers=())
+    compare.expected_winner = "AVGO"
+    leads = "Broadcom had higher revenue than Qualcomm in fiscal year 2025. Qualcomm: ..."
+    buried = "Qualcomm reported $44.284 billion. Broadcom reported $63.887 billion."
+    sql = [cite("sql")]
+    assert score(compare, result(leads, sql), 1.0).winner_first is True
+    late = score(compare, result(buried, sql), 1.0)
+    assert late.winner_first is False and late.passed
+    assert score(item(), result("71.07%", [cite("ratio"), cite("chunk")]), 1.0).winner_first is None

@@ -57,6 +57,14 @@ def test_every_expected_figure_matches_duckdb(settings: Settings) -> None:
 
 
 @pytest.mark.data
+def test_expected_winner_has_the_larger_figure(settings: Settings) -> None:
+    con = connect(settings.facts_db)
+    for i in (i for i in GOLDEN if i.expected_winner):
+        values = {f.source["ticker"]: expected(con, f.source) for f in i.figures}
+        assert max(values, key=values.get) == i.expected_winner, i.qid
+
+
+@pytest.mark.data
 def test_a_source_must_point_to_exactly_one_fact(settings: Settings) -> None:
     con = connect(settings.facts_db)
     with pytest.raises(SourceError, match="matches 0 facts"):

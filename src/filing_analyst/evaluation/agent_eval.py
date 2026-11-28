@@ -29,7 +29,7 @@ from filing_analyst.agent.graph import run_graph
 from filing_analyst.agent.loop import AgentClient, AgentResult
 from filing_analyst.agent.tools import ToolRunner
 from filing_analyst.answer import load_default_search
-from filing_analyst.config import Settings
+from filing_analyst.config import COMPANY_NAMES, Settings
 from filing_analyst.llm import DailyBudgetExceeded, LLMClient, LLMError
 
 TOLERANCE = Decimal("0.01")  # "within 1%", reported next to exact matches
@@ -59,6 +59,7 @@ class AgentItem(BaseModel):
     must_refuse: bool
     why: str
     reference_chunks: list[str] = []  # passages that answer a text part (reported, not passed)
+    expected_winner: str | None = None  # ticker with the larger figure in a "which had higher"
 
 
 class AgentScore(BaseModel):
@@ -76,6 +77,7 @@ class AgentScore(BaseModel):
     figures_expected: int
     citations: dict[str, int]  # by kind: chunk, sql, ratio
     reference_cited: bool | None = None  # None when the question lists no reference passages
+    winner_first: bool | None = None  # winner named in the first sentence; None if no winner
     dropped_citations: int
     untraced_numbers: list[str]
     tools: list[str]
@@ -112,6 +114,16 @@ def figure_found(figure: Figure, answer: str, tolerance: Decimal = Decimal(0)) -
     return any(abs(w - target) <= tolerance * abs(target) for w in written)
 
 
+FIRST_SENTENCE = re.compile(r"(?<=[.!?])\s")
+
+
+def names_winner_first(answer: str, ticker: str) -> bool:
+    """Does the first sentence name the winner, by ticker or company name?"""
+    first = FIRST_SENTENCE.split(answer.strip(), maxsplit=1)[0].lower()
+    names = [ticker, *COMPANY_NAMES[ticker].replace(")", "").split(" (")]
+    return any(name.lower() in first for name in names)
+
+
 def score(
     item: AgentItem, result: AgentResult, seconds: float, tolerance: Decimal = Decimal(0)
 ) -> AgentScore:
@@ -123,6 +135,7 @@ def score(
     passing = [figure_found(f, a.answer, tolerance) for f in item.figures]
     cited_chunks = {c.ref for c in a.citations if c.kind == "chunk"}
     reference = bool(cited_chunks & set(item.reference_chunks)) if item.reference_chunks else None
+    winner = names_winner_first(a.answer, item.expected_winner) if item.expected_winner else None
     problems = []
     if item.must_refuse != a.refused:
         problems.append("should refuse" if item.must_refuse else f"refused ({a.refusal_reason})")
@@ -139,6 +152,7 @@ def score(
         refusal_reason=a.refusal_reason, stop_reason=result.stop_reason,
         figures_exact=sum(exact), figures_within_1pct=sum(near),
         figures_expected=len(item.figures), citations=kinds, reference_cited=reference,
+        winner_first=winner,
         dropped_citations=a.dropped_citations, untraced_numbers=result.untraced_numbers,
         tools=[s.tool for s in result.trace], llm_calls=a.steps, tokens=a.tokens,
         seconds=round(seconds, 2),
@@ -192,6 +206,7 @@ def summarize(scores: Sequence[AgentScore]) -> dict:
             by_kind[kind] = f"{sum(s.passed for s in group)}/{len(group)}"
     expected = sum(s.figures_expected for s in scores)
     with_reference = [s for s in scores if s.reference_cited is not None]
+    with_winner = [s for s in scores if s.winner_first is not None]
     return {
         "questions": n,
         "passed": sum(s.passed for s in scores),
@@ -201,6 +216,7 @@ def summarize(scores: Sequence[AgentScore]) -> dict:
         "figures_within_1pct": f"{sum(s.figures_within_1pct for s in scores)}/{expected}",
         "reference_cited": f"{sum(bool(s.reference_cited) for s in with_reference)}"
         f"/{len(with_reference)}",
+        "winner_first": f"{sum(bool(s.winner_first) for s in with_winner)}/{len(with_winner)}",
         "untraced_numbers": sum(len(s.untraced_numbers) for s in scores),
         "dropped_citations": sum(s.dropped_citations for s in scores),
         "tokens_total": sum(s.tokens for s in scores),
