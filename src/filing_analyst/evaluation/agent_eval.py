@@ -9,6 +9,10 @@ Expected figures come from DuckDB and compute_ratio, never an LLM. Two sets:
   golden evals/golden.jsonl           50 held-out questions (Week 4)
 
     uv run python -m filing_analyst.evaluation.agent_eval [--set golden] [--limit 3] [--ids g01]
+
+A run longer than one day's token budget: each score is saved as soon as it is made, no
+question starts unless a full question's budget is left, and --resume continues the next day.
+The report then holds every question's real tokens and time, not a cached replay's zeros.
 """
 
 import argparse
@@ -26,7 +30,7 @@ from pydantic import BaseModel
 
 from filing_analyst.agent.compose import CHUNK_REF, NUMBER, SCALED, UNITS
 from filing_analyst.agent.graph import run_graph
-from filing_analyst.agent.loop import AgentClient, AgentResult
+from filing_analyst.agent.loop import TOKEN_BUDGET, AgentClient, AgentResult
 from filing_analyst.agent.tools import ToolRunner
 from filing_analyst.answer import load_default_search
 from filing_analyst.config import COMPANY_NAMES, Settings
@@ -178,9 +182,17 @@ def run_items(
     runner: ToolRunner,
     run: Run = run_graph,
     tolerance: Decimal = Decimal(0),
+    save: Callable[[AgentScore], None] = lambda score: None,
+    budget_left: Callable[[], int] | None = None,
 ) -> list[AgentScore]:
+    """Stops before a question when less than one question's token budget is left today, so
+    no question is split across two days (its second half would replay from the cache)."""
     scores = []
     for item in items:
+        if budget_left is not None and (left := budget_left()) < TOKEN_BUDGET:
+            print(f"stop before {item.qid}: {left:,} tokens left today, a question may use "
+                  f"{TOKEN_BUDGET:,}")  # fmt: skip
+            break
         started = time.perf_counter()
         try:
             result = run(item.question, client, runner)
@@ -191,6 +203,7 @@ def run_items(
         else:
             scores.append(score(item, result, time.perf_counter() - started, tolerance))
         s = scores[-1]
+        save(s)
         print(f"{s.qid} {s.kind:<6} {'PASS' if s.passed else 'FAIL'} {s.tokens:>6} tokens "
               f"{s.seconds:5.1f} s  tools {s.tools}  {'; '.join(s.problems)}")  # fmt: skip
     return scores
@@ -227,12 +240,30 @@ def summarize(scores: Sequence[AgentScore]) -> dict:
     }
 
 
+def load_scores(path: Path) -> list[AgentScore]:
+    if not path.exists():
+        return []
+    return [AgentScore.model_validate_json(line) for line in path.read_text().splitlines() if line]
+
+
+def append_score(path: Path, s: AgentScore) -> None:
+    with path.open("a") as f:
+        f.write(s.model_dump_json() + "\n")
+
+
+def in_item_order(items: Sequence[AgentItem], scores: Sequence[AgentScore]) -> list[AgentScore]:
+    """Scores for all items in question order, or [] while some are still missing."""
+    by_qid = {s.qid: s for s in scores}
+    return [by_qid[i.qid] for i in items] if all(i.qid in by_qid for i in items) else []
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Score the agent on a question set.")
     parser.add_argument("--set", choices=sorted(SETS), default="dev", help="question set")
     parser.add_argument("--model", default=None, help="override LLM_MODEL")
     parser.add_argument("--limit", type=int, default=None, help="only the first N questions")
     parser.add_argument("--ids", default=None, help="comma-separated qids, e.g. a01,a07")
+    parser.add_argument("--resume", action="store_true", help="continue a stopped run")
     args = parser.parse_args()
     settings = Settings()
     if args.model:
@@ -242,16 +273,32 @@ def main() -> None:
     if args.ids:
         items = [i for i in items if i.qid in args.ids.split(",")]
     items = items[: args.limit]
+    model = settings.llm_model.split("/")[-1]
+    partial = settings.evals_dir / f"{prefix}_partial_{model}.jsonl"
+    if partial.exists() and not args.resume:
+        parser.error(f"{partial} exists: add --resume to continue it, or delete it")
+    done = load_scores(partial)
+    todo = [i for i in items if i.qid not in {s.qid for s in done}]
+    print(f"{len(done)} questions already scored, {len(todo)} to run")
     search = load_default_search(settings)
     search("warm-up", None)  # model loading stays out of the timings
     runner = ToolRunner(search, settings.facts_db)
-    scores = run_items(items, LLMClient(settings), runner, tolerance=tolerance)
+    client = LLMClient(settings)
+    new = run_items(todo, client, runner, tolerance=tolerance,
+                    save=lambda s: append_score(partial, s),
+                    budget_left=client.tokens_left_today)  # fmt: skip
+    scores = in_item_order(items, done + new)
+    if not scores:
+        print(f"\n{len(done) + len(new)}/{len(items)} scored, saved in {partial}. Run again "
+              "with --resume once the 24 h window has freed the budget.")  # fmt: skip
+        return
     summary = summarize(scores)
     print(f"\n{settings.llm_model}: {json.dumps(summary, indent=2)}")
-    out = settings.evals_dir / f"{prefix}_{settings.llm_model.split('/')[-1]}.json"
+    out = settings.evals_dir / f"{prefix}_{model}.json"
     report = {"model": settings.llm_model, "set": args.set, "summary": summary,
               "questions": [s.model_dump() for s in scores]}  # fmt: skip
     out.write_text(json.dumps(report, indent=2))
+    partial.unlink(missing_ok=True)  # every score is in the report now
     print(f"report: {out}")
 
 

@@ -229,6 +229,16 @@ def test_daily_budget_is_counted_per_model(tmp_path: Path) -> None:
     assert client.log.tokens_last_24h("openai/gpt-oss-20b") == 60  # the call just made
 
 
+def test_tokens_left_today_counts_the_log_and_new_calls(tmp_path: Path) -> None:
+    (tmp_path / "run_log.jsonl").write_text(earlier_usage("openai/gpt-oss-120b"))
+    client, _, _ = make_client(
+        tmp_path, [httpx.Response(200, json=ok_body("hi"))], llm_daily_token_limit=20_000
+    )
+    assert client.tokens_left_today() == 20_000 - 9_900
+    client.complete(MESSAGES, task="t", max_tokens=500)
+    assert client.tokens_left_today() == 20_000 - 9_900 - 60
+
+
 def test_json_request_asks_for_strict_schema(tmp_path: Path) -> None:
     body = ok_body('{"category": "supply", "severity": 4}')
     client, calls, _ = make_client(tmp_path, [httpx.Response(200, json=body)])

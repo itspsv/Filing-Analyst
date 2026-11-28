@@ -204,6 +204,12 @@ class LLMClient:
         self._used_today = self.log.tokens_last_24h(settings.llm_model)
         self._budget_lock = threading.Lock()
 
+    def tokens_left_today(self) -> int:
+        """Daily budget minus the tokens this model used in the last 24 h (as of start-up,
+        plus every call since)."""
+        with self._budget_lock:
+            return self.settings.llm_daily_token_limit - self._used_today
+
     def complete(self, messages: Messages, task: str, max_tokens: int = 1024) -> str:
         return self._complete(messages, task, max_tokens, response_model=None)[0]
 

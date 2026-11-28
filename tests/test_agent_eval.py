@@ -13,9 +13,13 @@ from filing_analyst.config import Settings
 from filing_analyst.evaluation.agent_eval import (
     TOLERANCE,
     AgentItem,
+    AgentScore,
     Figure,
+    append_score,
     figure_found,
+    in_item_order,
     load_agent_items,
+    load_scores,
     run_items,
     score,
     summarize,
@@ -175,3 +179,37 @@ def test_winner_in_the_first_sentence_is_reported_not_required() -> None:
     late = score(compare, result(buried, sql), 1.0)
     assert late.winner_first is False and late.passed
     assert score(item(), result("71.07%", [cite("ratio"), cite("chunk")]), 1.0).winner_first is None
+
+
+def numbered(n: int) -> list[AgentItem]:
+    items = [item() for _ in range(n)]
+    for k, i in enumerate(items, 1):
+        i.qid = f"g{k:02d}"
+    return items
+
+
+def fake_run(question: str, client, runner) -> AgentResult:
+    return result("71.07%", [cite("ratio"), cite("chunk")])
+
+
+def test_budget_guard_stops_before_a_question_not_inside_it() -> None:
+    """A question split over two days would replay its first half from the cache at 0 tokens."""
+    left = iter([30_000, 23_999])
+    saved: list[AgentScore] = []
+    scores = run_items(numbered(3), None, None, run=fake_run, save=saved.append,
+                       budget_left=lambda: next(left))  # fmt: skip
+    assert [s.qid for s in scores] == ["g01"] and saved == scores
+
+
+def test_resume_merges_both_days_in_question_order(tmp_path: Path) -> None:
+    items, partial = numbered(3), tmp_path / "partial.jsonl"
+    for s in run_items(items[1:2], None, None, run=fake_run):  # day 1 reached only g02
+        append_score(partial, s)
+    done = load_scores(partial)
+    assert in_item_order(items, done) == []  # incomplete: no report yet
+    todo = [i for i in items if i.qid not in {s.qid for s in done}]
+    assert [i.qid for i in todo] == ["g01", "g03"]
+    day2 = run_items(todo, None, None, run=fake_run)
+    merged = in_item_order(items, done + day2)
+    assert [s.qid for s in merged] == ["g01", "g02", "g03"]
+    assert merged[1].tokens == 900  # day 1's real tokens kept, not a cached replay's 0
