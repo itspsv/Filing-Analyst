@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.10.6" # same uv as on the laptop
+          enable-cache: true # torch and its CUDA wheels are large: download them once
+
+      - name: Install pinned dependencies
+        run: uv sync --frozen # fails if uv.lock does not match pyproject.toml
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Format
+        run: uv run ruff format --check .
+
+      # data/ and .env are git-ignored, so CI tests the code, not the downloaded data:
+      # llm = real Groq calls, network = SEC website and model downloads, data = files in data/
+      - name: Tests
+        run: uv run pytest -m "not llm and not network and not data"

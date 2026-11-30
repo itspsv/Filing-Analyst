@@ -9,7 +9,7 @@ from filing_analyst.agent.compose import DraftAgentAnswer, SqlCitation
 from filing_analyst.agent.loop import AgentResult
 from filing_analyst.agent.tools import ToolRunner
 from filing_analyst.answer import Answer, Citation
-from filing_analyst.config import Settings
+from filing_analyst.config import PROJECT_ROOT
 from filing_analyst.evaluation.agent_eval import (
     TOLERANCE,
     AgentItem,
@@ -139,7 +139,7 @@ def test_end_to_end_with_a_scripted_model(tmp_path: Path) -> None:
 
 
 def test_question_file_is_valid_and_balanced() -> None:
-    items = load_agent_items(Settings().evals_dir / "agent_questions.jsonl")
+    items = load_agent_items(PROJECT_ROOT / "evals" / "agent_questions.jsonl")
     assert len(items) == 10 and len({i.qid for i in items}) == 10
     assert sum(i.must_refuse for i in items) == 1
     for i in items:
