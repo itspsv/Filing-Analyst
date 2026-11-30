@@ -6,6 +6,7 @@ never the human label.
 
     uv run python -m filing_analyst.evaluation.judge export   # 20 answers -> labelling sheet
     (Pranav fills the faithful and note columns of evals/judge_labels.csv)
+    uv run python -m filing_analyst.evaluation.judge broken   # + 8 broken copies, labelled no
     uv run python -m filing_analyst.evaluation.judge run      # judge on gpt-oss-20b + agreement
 
 export replays golden day-1 answers from the LLM cache with a daily limit of 0, so a cache
@@ -34,6 +35,21 @@ JUDGE_MODEL = "openai/gpt-oss-20b"  # own daily budget; the 120b answers are not
 # included (g08 figure from a passage, g16/g17 negative growth).
 LABEL_QIDS = ["g19", "g20", "g22", "g23", "g24", "g25", "g26", "g27", "g28", "g29", "g30",
               "g31", "g01", "g08", "g10", "g11", "g13", "g16", "g17", "g18"]  # fmt: skip
+# Deliberately unfaithful copies (Nov 30, Pranav's choice). The real answers were labelled
+# faithful 19 of 20 times, so without these the judge's ability to catch a bad answer is not
+# measured. Each copy changes exactly one claim: (qid, old text, new text, what is wrong).
+BROKEN = [
+    ("g01", "$23,769,000,000", "$27,369,000,000", "wrong figure (digits swapped)"),
+    ("g10", "57.02%", "52.07%", "wrong percentage"),
+    ("g13", "net margin", "operating margin", "wrong metric"),
+    ("g18", "64.75%", "64.75%, the fastest growth of the 20 companies covered",
+     "added claim the evidence does not support"),
+    ("g20", "more than 70%", "more than 90%", "wrong number from the passage"),
+    ("g28", "7.15\u202fbillion", "7.15\u202fbillion, up 40% from the year before",
+     "added figure the evidence does not support"),
+    ("g29", "Applied Materials says", "Lam Research says", "wrong company"),
+    ("g30", "19.19\u202fbillion", "29.19\u202fbillion", "wrong figure"),
+]  # fmt: skip
 SHEET_COLUMNS = ["qid", "kind", "question", "answer", "evidence", "faithful (yes/no)", "note"]
 
 JUDGE_PROMPT = """You check one answer against the evidence it cites. The evidence is \
@@ -106,6 +122,34 @@ def agreement(pairs: Sequence[tuple[bool, bool]]) -> dict:
     }  # fmt: skip
 
 
+def broken_copies(items: Sequence[JudgeItem]) -> list[tuple[JudgeItem, str]]:
+    """One copy per BROKEN entry, with its qid ending in '-broken' and what was changed."""
+    by_qid = {i.qid: i for i in items}
+    copies = []
+    for qid, old, new, why in BROKEN:
+        answer = by_qid[qid].answer
+        if answer.count(old) != 1:
+            raise ValueError(f"{qid}: {old!r} must appear exactly once in the answer")
+        copy = by_qid[qid].model_copy(update={"qid": f"{qid}-broken",
+                                              "answer": answer.replace(old, new)})  # fmt: skip
+        copies.append((copy, why))
+    return copies
+
+
+def append_broken(items_path: Path, sheet: Path) -> int:
+    """Add the broken copies to the items file and the sheet (labelled no); idempotent."""
+    items = [JudgeItem.model_validate_json(line) for line in items_path.read_text().splitlines()]
+    todo = [(c, why) for c, why in broken_copies(items) if c.qid not in {i.qid for i in items}]
+    with items_path.open("a") as f:
+        f.writelines(c.model_dump_json() + "\n" for c, _ in todo)
+    with sheet.open("a", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f, delimiter=";")
+        for c, why in todo:
+            writer.writerow([c.qid, c.kind, c.question, c.answer, "\n\n".join(c.evidence), "no",
+                             f"broken on purpose: {why}"])  # fmt: skip
+    return len(todo)
+
+
 def write_sheet(items: Sequence[JudgeItem], path: Path) -> None:
     """';'-separated with a BOM, like the other review sheets (German-region Numbers)."""
     with path.open("w", encoding="utf-8-sig", newline="") as f:
@@ -148,16 +192,21 @@ def replay(settings: Settings, qids: Sequence[str]) -> list[JudgeItem]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Faithfulness judge and its calibration.")
-    parser.add_argument("step", choices=["export", "run"])
+    parser.add_argument("step", choices=["export", "broken", "run"])
     args = parser.parse_args()
     settings = Settings()
     items_path = settings.evals_dir / "judge_items.jsonl"
     sheet = settings.evals_dir / "judge_labels.csv"
     if args.step == "export":
+        if sheet.exists():  # it holds Pranav's labels
+            parser.error(f"{sheet} exists; delete it first if you really want a new sheet")
         items = replay(settings, LABEL_QIDS)
         items_path.write_text("".join(i.model_dump_json() + "\n" for i in items))
         write_sheet(items, sheet)
         print(f"{len(items)} answers -> {sheet}")
+        return
+    if args.step == "broken":
+        print(f"{append_broken(items_path, sheet)} broken copies added to {sheet}")
         return
     items = [JudgeItem.model_validate_json(line) for line in items_path.read_text().splitlines()]
     labels = read_labels(sheet)

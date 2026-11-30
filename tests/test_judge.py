@@ -8,10 +8,13 @@ from filing_analyst.answer import Citation
 from filing_analyst.config import PROJECT_ROOT
 from filing_analyst.evaluation.agent_eval import load_agent_items
 from filing_analyst.evaluation.judge import (
+    BROKEN,
     LABEL_QIDS,
     JudgeItem,
     JudgeVerdict,
     agreement,
+    append_broken,
+    broken_copies,
     evidence_lines,
     judge,
     read_labels,
@@ -97,3 +100,31 @@ def test_sheet_round_trip_and_label_check(tmp_path: Path) -> None:
     sheet.write_text(sheet.read_text(encoding="utf-8-sig").replace(";;\n", ";Yes ;ok\n"),
                      encoding="utf-8-sig")  # fmt: skip
     assert read_labels(sheet) == {"g01": True}
+
+
+ITEMS_FILE = PROJECT_ROOT / "evals" / "judge_items.jsonl"
+REAL = [i for i in map(JudgeItem.model_validate_json, ITEMS_FILE.read_text().splitlines())
+        if not i.qid.endswith("-broken")]  # fmt: skip
+
+
+def test_each_broken_copy_changes_one_claim_the_evidence_does_not_support() -> None:
+    copies = broken_copies(REAL)
+    assert len(copies) == 8 == len(BROKEN)
+    for (copy, _), (qid, old, new, _) in zip(copies, BROKEN, strict=True):
+        original = next(i for i in REAL if i.qid == qid)
+        assert copy.qid == f"{qid}-broken" and copy.evidence == original.evidence
+        assert copy.answer == original.answer.replace(old, new) != original.answer
+        added = new.replace(old, "") if old in new else new
+        assert added.strip(", ").lower() not in " ".join(copy.evidence).lower(), qid
+
+
+def test_broken_copies_are_added_once_and_labelled_no(tmp_path: Path) -> None:
+    items_path, sheet = tmp_path / "items.jsonl", tmp_path / "labels.csv"
+    items_path.write_text("".join(i.model_dump_json() + "\n" for i in REAL))
+    write_sheet(REAL, sheet)
+    sheet.write_text(sheet.read_text(encoding="utf-8-sig").replace(";;\n", ";yes;\n"),
+                     encoding="utf-8-sig")  # fmt: skip
+    assert append_broken(items_path, sheet) == 8
+    assert append_broken(items_path, sheet) == 0  # idempotent
+    labels = read_labels(sheet)
+    assert len(labels) == 28 and not any(v for q, v in labels.items() if q.endswith("-broken"))
