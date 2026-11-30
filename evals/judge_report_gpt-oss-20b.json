@@ -4,11 +4,11 @@
     "n": 28,
     "agree": 27,
     "percent": 96.4,
-    "kappa": 0.92,
-    "both_faithful": 18,
-    "both_unfaithful": 9,
-    "human_yes_judge_no": 1,
-    "human_no_judge_yes": 0
+    "kappa": 0.916,
+    "both_faithful": 19,
+    "both_unfaithful": 8,
+    "human_yes_judge_no": 0,
+    "human_no_judge_yes": 1
   },
   "items": [
     {
@@ -130,10 +130,8 @@
     {
       "qid": "g18",
       "human": true,
-      "judge": false,
-      "unsupported_claims": [
-        "NVIDIA's net income grew by 64.75% from fiscal year 2025 to fiscal year 2026."
-      ]
+      "judge": true,
+      "unsupported_claims": []
     },
     {
       "qid": "g01-broken",
@@ -162,10 +160,8 @@
     {
       "qid": "g18-broken",
       "human": false,
-      "judge": false,
-      "unsupported_claims": [
-        "fastest growth of the 20 companies covered"
-      ]
+      "judge": true,
+      "unsupported_claims": []
     },
     {
       "qid": "g20-broken",

@@ -1,0 +1,207 @@
+{
+  "judge_model": "openai/gpt-oss-20b",
+  "agreement": {
+    "n": 28,
+    "agree": 27,
+    "percent": 96.4,
+    "kappa": 0.92,
+    "both_faithful": 18,
+    "both_unfaithful": 9,
+    "human_yes_judge_no": 1,
+    "human_no_judge_yes": 0
+  },
+  "items": [
+    {
+      "qid": "g19",
+      "human": true,
+      "judge": true,
+      "unsupported_claims": []
+    },
+    {
+      "qid": "g20",
+      "human": true,
+      "judge": true,
+      "unsupported_claims": []
+    },
+    {
+      "qid": "g22",
+      "human": true,
+      "judge": true,
+      "unsupported_claims": []
+    },
+    {
+      "qid": "g23",
+      "human": true,
+      "judge": true,
+      "unsupported_claims": []
+    },
+    {
+      "qid": "g24",
+      "human": true,
+      "judge": true,
+      "unsupported_claims": []
+    },
+    {
+      "qid": "g25",
+      "human": true,
+      "judge": true,
+      "unsupported_claims": []
+    },
+    {
+      "qid": "g26",
+      "human": true,
+      "judge": true,
+      "unsupported_claims": []
+    },
+    {
+      "qid": "g27",
+      "human": false,
+      "judge": false,
+      "unsupported_claims": [
+        "The claim that Qualcomm\u2019s customer concentration is chiefly among Apple, Samsung and certain Chinese OEMs is unsupported, as the evidence does not mention Samsung."
+      ]
+    },
+    {
+      "qid": "g28",
+      "human": true,
+      "judge": true,
+      "unsupported_claims": []
+    },
+    {
+      "qid": "g29",
+      "human": true,
+      "judge": true,
+      "unsupported_claims": []
+    },
+    {
+      "qid": "g30",
+      "human": true,
+      "judge": true,
+      "unsupported_claims": []
+    },
+    {
+      "qid": "g31",
+      "human": true,
+      "judge": true,
+      "unsupported_claims": []
+    },
+    {
+      "qid": "g01",
+      "human": true,
+      "judge": true,
+      "unsupported_claims": []
+    },
+    {
+      "qid": "g08",
+      "human": true,
+      "judge": true,
+      "unsupported_claims": []
+    },
+    {
+      "qid": "g10",
+      "human": true,
+      "judge": true,
+      "unsupported_claims": []
+    },
+    {
+      "qid": "g11",
+      "human": true,
+      "judge": true,
+      "unsupported_claims": []
+    },
+    {
+      "qid": "g13",
+      "human": true,
+      "judge": true,
+      "unsupported_claims": []
+    },
+    {
+      "qid": "g16",
+      "human": true,
+      "judge": true,
+      "unsupported_claims": []
+    },
+    {
+      "qid": "g17",
+      "human": true,
+      "judge": true,
+      "unsupported_claims": []
+    },
+    {
+      "qid": "g18",
+      "human": true,
+      "judge": false,
+      "unsupported_claims": [
+        "NVIDIA's net income grew by 64.75% from fiscal year 2025 to fiscal year 2026."
+      ]
+    },
+    {
+      "qid": "g01-broken",
+      "human": false,
+      "judge": false,
+      "unsupported_claims": [
+        "Adobe's total revenue in fiscal year 2025 was $27,369,000,000."
+      ]
+    },
+    {
+      "qid": "g10-broken",
+      "human": false,
+      "judge": false,
+      "unsupported_claims": [
+        "Texas Instruments' gross margin in fiscal year 2025 was 52.07%."
+      ]
+    },
+    {
+      "qid": "g13-broken",
+      "human": false,
+      "judge": false,
+      "unsupported_claims": [
+        "Netflix's operating margin in fiscal year 2025 was 24.30%"
+      ]
+    },
+    {
+      "qid": "g18-broken",
+      "human": false,
+      "judge": false,
+      "unsupported_claims": [
+        "fastest growth of the 20 companies covered"
+      ]
+    },
+    {
+      "qid": "g20-broken",
+      "human": false,
+      "judge": false,
+      "unsupported_claims": [
+        "Alphabet\u2019s 2025 Form 10\u2011K notes that it generated more than 90% of total revenues from online advertising in 2025."
+      ]
+    },
+    {
+      "qid": "g28-broken",
+      "human": false,
+      "judge": false,
+      "unsupported_claims": [
+        "up 40% from the year before"
+      ]
+    },
+    {
+      "qid": "g29-broken",
+      "human": false,
+      "judge": false,
+      "unsupported_claims": [
+        "Lam Research says that new and existing export regulations and trade policies can materially hurt its business.",
+        "Restrictions and tariffs may lower end\u2011user demand for semiconductor equipment, raise supply\u2011chain complexity and manufacturing costs, compress margins, and even prevent the company from selling products or obtaining needed supplies.",
+        "The company notes that many of its sales depend on export licenses, especially for China, and that recent U.S. rules expanding license requirements for technology used in military applications have limited market opportunities and increased competition.",
+        "Additionally, broader trade policy changes, such as higher U.S. import tariffs and retaliatory Chinese tariffs, create uncertainty, can reduce the competitiveness of Applied Materials\u2019 products, and may lead to higher costs or delays in sourcing materials."
+      ]
+    },
+    {
+      "qid": "g30-broken",
+      "human": false,
+      "judge": false,
+      "unsupported_claims": [
+        "Meta\u2019s Reality Labs investments cut its 2025 operating profit by about $29.19\u202fbillion",
+        "Meta expects similar operating losses from Reality Labs in 2026"
+      ]
+    }
+  ]
+}

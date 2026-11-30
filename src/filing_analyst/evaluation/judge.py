@@ -7,6 +7,7 @@ never the human label.
     uv run python -m filing_analyst.evaluation.judge export   # 20 answers -> labelling sheet
     (Pranav fills the faithful and note columns of evals/judge_labels.csv)
     uv run python -m filing_analyst.evaluation.judge broken   # + 8 broken copies, labelled no
+    uv run python -m filing_analyst.evaluation.judge sql      # put each SQL row's query in front
     uv run python -m filing_analyst.evaluation.judge run      # judge on gpt-oss-20b + agreement
 
 export replays golden day-1 answers from the LLM cache with a daily limit of 0, so a cache
@@ -23,10 +24,11 @@ from typing import Protocol
 from pydantic import BaseModel, ConfigDict
 
 from filing_analyst.agent.graph import run_graph
+from filing_analyst.agent.loop import AgentResult, Step
 from filing_analyst.agent.tools import ToolRunner
 from filing_analyst.answer import Citation, load_default_search
 from filing_analyst.config import Settings
-from filing_analyst.evaluation.agent_eval import load_agent_items, load_scores
+from filing_analyst.evaluation.agent_eval import load_agent_items
 from filing_analyst.llm import LLMClient
 from filing_analyst.parse.chunk import load_chunks
 
@@ -87,12 +89,43 @@ class JudgeClient(Protocol):
     ) -> T: ...
 
 
-def evidence_lines(citations: Sequence[Citation], chunk_text: dict[str, str]) -> list[str]:
-    """Full passage for chunks (not only the quote), the row for SQL, the formula for ratios."""
-    return [
-        f"[{c.ref}] {chunk_text[c.ref]}" if c.kind == "chunk" else f"[{c.ref}] {c.quote_or_row}"
-        for c in citations
-    ]
+def queries_in(trace: Sequence[Step]) -> dict[str, str]:
+    """query_id -> the SQL the agent ran, read from its trace ("sql-ab12: 2 rows")."""
+    return {
+        step.result.split(":")[0]: json.loads(step.arguments)["sql"]
+        for step in trace
+        if step.tool == "query_financials" and not step.error
+    }
+
+
+def sql_line(ref: str, row: str, sql_text: dict[str, str]) -> str:
+    """A row alone ({"fiscal_year": 2026, "value": ...}) does not say which company or figure
+    it is: the judge rejected a correct answer for that (g18, Nov 30). The query does."""
+    return f"[{ref}] {sql_text[ref]} -> {row}" if ref in sql_text else f"[{ref}] {row}"
+
+
+def evidence_lines(
+    citations: Sequence[Citation], chunk_text: dict[str, str], sql_text: dict[str, str]
+) -> list[str]:
+    """Full passage for chunks (not only the quote), query + row for SQL, formula for ratios."""
+    lines = []
+    for c in citations:
+        if c.kind == "chunk":
+            lines.append(f"[{c.ref}] {chunk_text[c.ref]}")
+        elif c.kind == "sql":
+            lines.append(sql_line(c.ref, c.quote_or_row, sql_text))
+        else:
+            lines.append(f"[{c.ref}] {c.quote_or_row}")
+    return lines
+
+
+def with_sql_text(item: JudgeItem, sql_text: dict[str, str]) -> JudgeItem:
+    """The same item with its SQL rows shown with their query; other evidence is unchanged."""
+    lines = []
+    for line in item.evidence:
+        ref, _, row = line[1:].partition("] ")
+        lines.append(sql_line(ref, row, sql_text) if ref.startswith("sql-") else line)
+    return item.model_copy(update={"evidence": lines})
 
 
 def judge_messages(item: JudgeItem) -> list[dict]:
@@ -169,30 +202,47 @@ def read_labels(path: Path) -> dict[str, bool]:
     return labels
 
 
-def replay(settings: Settings, qids: Sequence[str]) -> list[JudgeItem]:
-    """Rebuild the day-1 answers with their citations from the cache, at 0 tokens."""
+def replay(settings: Settings, qids: Sequence[str]) -> dict[str, AgentResult]:
+    """Rerun golden questions from the LLM cache with a daily limit of 0: 0 tokens."""
     cache_only = settings.model_copy(update={"llm_daily_token_limit": 0})
     runner = ToolRunner(load_default_search(settings), settings.facts_db)
     client = LLMClient(cache_only)
     golden = {i.qid: i for i in load_agent_items(settings.evals_dir / "golden.jsonl")}
-    partial = settings.evals_dir / "golden_report_partial_gpt-oss-120b.jsonl"
-    scored = {s.qid: s.answer for s in load_scores(partial)}
+    return {qid: run_graph(golden[qid].question, client, runner) for qid in qids}
+
+
+def export_items(settings: Settings, qids: Sequence[str]) -> list[JudgeItem]:
+    """The labelling set: golden answers as scored in the baseline, with full evidence."""
+    report = settings.evals_dir / "golden_report_gpt-oss-120b_round0_baseline.json"
+    scored = {q["qid"]: q for q in json.loads(report.read_text())["questions"]}
     chunk_text = {c.chunk_id: c.text for c in load_chunks(settings.chunks_dir / "fixed.jsonl")}
     items = []
-    for qid in qids:
-        a = run_graph(golden[qid].question, client, runner).answer
-        if a.answer != scored[qid]:
-            raise RuntimeError(f"{qid}: replay differs from the scored day-1 answer")
-        evidence = evidence_lines(a.citations, chunk_text)
-        items.append(JudgeItem(qid=qid, kind=golden[qid].kind, question=golden[qid].question,
+    for qid, result in replay(settings, qids).items():
+        a = result.answer
+        if a.answer != scored[qid]["answer"]:
+            raise RuntimeError(f"{qid}: replay differs from the scored baseline answer")
+        evidence = evidence_lines(a.citations, chunk_text, queries_in(result.trace))
+        items.append(JudgeItem(qid=qid, kind=scored[qid]["kind"], question=scored[qid]["question"],
                                answer=a.answer, evidence=evidence))  # fmt: skip
-        print(f"{qid} {len(evidence)} citations")
     return items
+
+
+def add_sql_text(settings: Settings, items: Sequence[JudgeItem]) -> list[JudgeItem]:
+    """Put each SQL row's query in front of it, taking the SQL from cached replays. Answers
+    (and so Pranav's labels) stay exactly as they were; broken copies share their original's."""
+    bases = sorted({i.qid.removesuffix("-broken") for i in items if "[sql-" in "".join(i.evidence)})
+    results = replay(settings, bases)
+    answers = {i.qid: i.answer for i in items}
+    for qid, result in results.items():
+        if result.answer.answer != answers[qid]:
+            raise RuntimeError(f"{qid}: replay differs from the labelled answer")
+    sql = {qid: queries_in(r.trace) for qid, r in results.items()}
+    return [with_sql_text(i, sql.get(i.qid.removesuffix("-broken"), {})) for i in items]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Faithfulness judge and its calibration.")
-    parser.add_argument("step", choices=["export", "broken", "run"])
+    parser.add_argument("step", choices=["export", "broken", "sql", "run"])
     args = parser.parse_args()
     settings = Settings()
     items_path = settings.evals_dir / "judge_items.jsonl"
@@ -200,7 +250,7 @@ def main() -> None:
     if args.step == "export":
         if sheet.exists():  # it holds Pranav's labels
             parser.error(f"{sheet} exists; delete it first if you really want a new sheet")
-        items = replay(settings, LABEL_QIDS)
+        items = export_items(settings, LABEL_QIDS)
         items_path.write_text("".join(i.model_dump_json() + "\n" for i in items))
         write_sheet(items, sheet)
         print(f"{len(items)} answers -> {sheet}")
@@ -209,6 +259,11 @@ def main() -> None:
         print(f"{append_broken(items_path, sheet)} broken copies added to {sheet}")
         return
     items = [JudgeItem.model_validate_json(line) for line in items_path.read_text().splitlines()]
+    if args.step == "sql":
+        items = add_sql_text(settings, items)
+        items_path.write_text("".join(i.model_dump_json() + "\n" for i in items))
+        print(f"SQL text added to {sum('[sql-' in ''.join(i.evidence) for i in items)} items")
+        return
     labels = read_labels(sheet)
     client = LLMClient(settings.model_copy(update={"llm_model": JUDGE_MODEL}))
     verdicts = {i.qid: judge(client, i) for i in items}

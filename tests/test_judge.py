@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
+from filing_analyst.agent.loop import Step
 from filing_analyst.answer import Citation
 from filing_analyst.config import PROJECT_ROOT
 from filing_analyst.evaluation.agent_eval import load_agent_items
@@ -17,7 +18,9 @@ from filing_analyst.evaluation.judge import (
     broken_copies,
     evidence_lines,
     judge,
+    queries_in,
     read_labels,
+    with_sql_text,
     write_sheet,
 )
 
@@ -53,9 +56,10 @@ def test_evidence_gives_the_full_passage_not_only_the_quote() -> None:
                  quote_or_row="growth = 65.47%"),
     ]  # fmt: skip
     full = {"NVDA-2026-7-0001": "Revenue growth in fiscal year 2026 was driven by data center."}
-    assert evidence_lines(citations, full) == [
+    sql = {"sql-ab": "SELECT value FROM facts WHERE ticker = 'NVDA'"}
+    assert evidence_lines(citations, full, sql) == [
         "[NVDA-2026-7-0001] Revenue growth in fiscal year 2026 was driven by data center.",
-        '[sql-ab] {"v": 1}',
+        """[sql-ab] SELECT value FROM facts WHERE ticker = 'NVDA' -> {"v": 1}""",
         "[ratio-1] growth = 65.47%",
     ]
 
@@ -128,3 +132,26 @@ def test_broken_copies_are_added_once_and_labelled_no(tmp_path: Path) -> None:
     assert append_broken(items_path, sheet) == 0  # idempotent
     labels = read_labels(sheet)
     assert len(labels) == 28 and not any(v for q, v in labels.items() if q.endswith("-broken"))
+
+
+def test_queries_come_from_the_trace() -> None:
+    trace = [
+        Step(number=1, tool="query_financials", arguments='{"sql": "SELECT 1"}',
+             result="sql-c3937a8aad: 2 rows", error=False),
+        Step(number=2, tool="query_financials", arguments='{"sql": "SELEC"}',
+             result="ERROR QueryFailed: ...", error=True),
+        Step(number=3, tool="compute_ratio", arguments="{}", result="growth = 64.75%",
+             error=False),
+    ]  # fmt: skip
+    assert queries_in(trace) == {"sql-c3937a8aad": "SELECT 1"}
+
+
+def test_g18_rows_get_their_query_and_nothing_else_changes() -> None:
+    """Nov 30: the judge rejected g18 because a row alone does not say NVIDIA or net income."""
+    g18 = next(i for i in REAL if i.qid == "g18")
+    query = "SELECT fiscal_year, value FROM facts WHERE ticker = 'NVDA' AND label = 'net_income'"
+    ref = g18.evidence[0][1:].partition("]")[0]
+    fixed = with_sql_text(g18, {ref: query})
+    assert fixed.answer == g18.answer and len(fixed.evidence) == len(g18.evidence)
+    assert all(query in line for line in fixed.evidence if line.startswith(f"[{ref}]"))
+    assert fixed.evidence[-1] == g18.evidence[-1]  # the ratio formula is untouched
