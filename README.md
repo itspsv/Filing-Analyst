@@ -1,188 +1,193 @@
 # Filing Analyst
 
-An AI research assistant that answers questions about 20 large US tech companies using their official SEC 10-K filings, and shows the filing passage or database row behind every claim. Built as a portfolio project for data and AI engineering roles.
+An AI assistant that answers questions about 20 large US tech companies using their yearly reports to the SEC (the 10-K filings). Every answer shows where it came from: the passage in the report, or the database row behind each number.
 
-> **Status: Week 3 of 4.** Data pipeline, search, cited answers, refusals and `POST /ask` are built and measured. The agent (safe SQL over the numbers, plain-Python ratios), evals in CI and the live demo come next. Every number below comes from a run log or an eval report in this repo, not an estimate, unless it says otherwise.
+## 1. What it is
 
-## What works today
+- You ask a question in plain English, for example:
+  - "What was NVIDIA's operating margin in fiscal year 2026, and what drove its revenue?"
+  - "Which had higher revenue in fiscal year 2025, Qualcomm or Broadcom?"
+  - "What does Qualcomm say about depending on Apple?"
+- It looks up the numbers in a database, reads the right parts of the report, and writes a short answer.
+- Each answer comes with its sources: the database rows, the calculation, and the exact sentences from the report.
+- If the reports don't contain the answer, it says so instead of guessing.
+- Companies covered: Apple, Microsoft, Alphabet, Amazon, Meta, NVIDIA, AMD, Applied Materials, Tesla, Netflix, Salesforce, Oracle, Adobe, Qualcomm, Broadcom, Texas Instruments, Micron, ServiceNow, Cisco, PayPal.
 
-One command builds all the data:
+## 2. Goal
 
-```bash
-uv run python -m filing_analyst.pipeline            # all 5 steps
-uv run python -m filing_analyst.pipeline --no-llm   # data steps only, no LLM tokens
-```
+- Build an assistant whose answers can be checked, not just trusted.
+- Measure how good it is with real numbers, then improve it based on what the numbers show.
+- Keep the cost at zero: everything runs on a laptop and a free LLM tier.
+- Show the skills that Data and AI engineering roles ask for: data pipelines, search, agents, evaluation and testing.
 
-```
-1. tickers:  20/20 companies mapped to CIKs
-2. filings:  20 10-Ks (0 downloaded, 20 cached)
-3. sections: 40/40 sections found
-4. facts:    2,914 rows in DuckDB, 12 known gaps in latest year
-5. risks:    20/20 companies done, 0 failed
-```
+## 3. How it works
 
-Search over the filings, with the best setup from the experiment grid below:
+What happens when you ask a question:
 
-```bash
-uv run python -m filing_analyst.retrieval.rerank "Which companies depend on TSMC?" --ticker AVGO
-```
+1. The agent (an LLM that can use tools) reads the question and decides what it needs.
+2. For numbers, it writes a SQL query against a table of official financial figures.
+3. For ratios like margins or growth, it calls a small Python function. The model is never allowed to do the maths itself.
+4. For text, it searches the report passages and gets the 5 best matches.
+5. It repeats steps 2 to 4 as needed (up to 8 steps), then writes the answer.
+6. Code checks the answer before it is shown:
+   - every quote must really be in the passage it cites,
+   - every number must come from a database row or a calculation,
+   - if nothing survives the checks, the answer becomes "not enough evidence in the filings".
 
-Ask a question and get a cited answer, from the command line or over HTTP:
-
-```bash
-uv run python -m filing_analyst.answer "What share of Broadcom's wafers come from TSMC?" --ticker AVGO
-uv run uvicorn filing_analyst.api:app --port 8000   # then POST /ask {"question": ..., "ticker": ...}
-```
-
-## Architecture
-
-Two data lanes that only meet at the agent (Week 3).
+## 4. Architecture
 
 ```
-SEC EDGAR
-  |-- text lane:    10-K HTML -> Item 1A + Item 7 -> risks (LLM)                       [built]
-  |                                              -> chunks -> BM25 + dense (Qdrant)
-  |                                                 -> RRF fusion -> cross-encoder     [built]
-  |-- numbers lane: XBRL company facts -> typed rows -> DuckDB                         [built]
-
-Cited answers (citations checked by code) + refusals + POST /ask                       [built]
-Agent: search_filings, query_financials (guarded SQL), compute_ratio (plain Python)    [Week 3]
+SEC website (free, official)
+  |
+  |-- Text:    10-K reports -> risk and management sections -> 2,107 passages -> search index
+  |-- Numbers: XBRL financial data -> 2,914 rows -> DuckDB table
+  |
+Agent (LangGraph, up to 8 steps)
+  |-- search_filings     finds report passages (keyword + meaning search, then re-ranking)
+  |-- query_financials   runs SQL on the numbers (read-only, SELECT only)
+  |-- compute_ratio      margins and growth in plain Python
+  |
+Answer with checked citations -> web page (Streamlit), API (FastAPI), MCP server
 ```
 
-- `sec/`: ticker to CIK, latest 10-K per company, XBRL facts. Polite to the SEC: a User-Agent, 0.2 s between requests, and a disk cache so nothing is downloaded twice.
-- `parse/`: HTML to clean text, Item 1A (risk factors) and Item 7 (management's discussion), and three chunking strategies.
-- `db.py`: XBRL facts into DuckDB, one row per company, metric and period.
-- `llm.py`: the one client for every LLM call (rate limiter, per-model daily token budget, retries with backoff and jitter, disk cache, Pydantic validation with re-asks, one log line per call).
-- `extract.py`: Item 1A into a list of risks (category, one-line summary, severity 1 to 5).
-- `retrieval/`: BM25 and cosine search from scratch, Reciprocal Rank Fusion, Qdrant (local mode) with company, year and section filters, cross-encoder re-ranking.
-- `answer.py`: answers from the top 5 retrieved chunks; every citation's chunk and quote are checked in code; no valid citation means a refusal. `api.py` serves it as `POST /ask`.
-- `tools/compute_ratio.py`: margins and growth in plain Python, with the formula and inputs, so the LLM never does arithmetic.
-- `evaluation/`: the retrieval test set (LLM-drafted, human-reviewed), the retrieval eval, and the answer and refusal eval.
+- Text and numbers are kept apart on purpose. Numbers always come from the database, never from the model's memory or from text.
+- The same three tools are also exposed as an MCP server, so other AI apps (like Claude Code) can use them.
 
-## Results
+## 5. Results
 
-### Retrieval: 3 chunking strategies x 4 search methods
+All numbers come from saved run logs and eval reports in this repo.
 
-39 questions over the 20 filings, drafted by an LLM and **reviewed by hand** (11 of 50 drafts dropped; 20 literal, 19 paraphrased). Each question is labelled with a short quote from the filing; a retrieved chunk counts as correct if it is from the right company and contains the quote. Scores are **recall@5** (right passage in the top 5) / **MRR@10** (how high the first right passage ranks).
+**Main test: 50 questions with known answers**
 
-**With company filter** (how the agent will search: `search_filings(query, company)`):
+- The expected answers come from the database, not typed by hand.
+- The 50 questions: 18 number questions, 13 text questions, 14 multi-step questions (compare companies, compute and explain), and 5 questions that must be refused.
 
-| Chunking | dense | BM25 | hybrid (RRF) | hybrid + re-rank |
-|---|---|---|---|---|
-| fixed (300 tokens, 50 overlap) | 0.897 / 0.734 | 0.923 / 0.760 | 0.949 / 0.842 | **0.949 / 0.880** |
-| recursive (paragraph, sentence, word) | 0.821 / 0.645 | 0.872 / 0.733 | 0.846 / 0.731 | **1.000** / 0.832 |
-| section-aware (heading + paragraphs) | 0.821 / 0.681 | 0.974 / 0.771 | 0.949 / 0.767 | 0.949 / 0.846 |
-
-**Without filter** (all 20 companies; harder):
-
-| Chunking | dense | BM25 | hybrid (RRF) | hybrid + re-rank |
-|---|---|---|---|---|
-| fixed | 0.769 / 0.567 | 0.769 / 0.658 | 0.795 / 0.713 | **0.872 / 0.737** |
-| recursive | 0.667 / 0.536 | 0.744 / 0.579 | 0.718 / 0.639 | 0.821 / 0.702 |
-| section-aware | 0.692 / 0.544 | 0.795 / 0.634 | 0.795 / 0.628 | 0.795 / 0.703 |
-
-**Search latency** (fixed chunks, company filter, 39 questions x 5 passes = 195 searches each, M1 laptop CPU):
-
-| Method | p50 | p95 |
+| | Before fixes | After 2 fixes |
 |---|---|---|
-| BM25 | 0.2 ms | 0.2 ms |
-| dense | 11.2 ms | 13.2 ms |
-| hybrid (RRF) | 11.7 ms | 13.9 ms |
-| hybrid + re-rank | 356.8 ms | 407.8 ms |
+| Questions passed | 44/50 (88%) | **48/50 (96%)** |
+| Number questions | 15/18 | 17/18 |
+| Text questions | 12/13 | 13/13 |
+| Multi-step questions | 12/14 | 13/14 |
+| Correctly refused | 5/5 | 5/5 |
 
-**Why the winner won: fixed chunks + hybrid + cross-encoder re-rank.** It has the best ranking in both settings (MRR 0.880 with the filter, 0.737 without) and the best recall without the filter (0.872). Keyword search (BM25) is strongest on literal questions (0.850 recall without filter) and meaning search (dense) on paraphrased ones (0.842), so fusing them with RRF beats either alone; the re-ranker then reads question and passage together and pushes the best passage up (MRR 0.842 to 0.880). Fixed chunks look the worst (74% start mid-sentence, against 4% for the other two strategies), but their 50-token overlap keeps facts near a cut in at least one chunk, and that measured better. Recursive + re-rank found all 39 passages with the filter, but ranked them lower (MRR 0.832). The re-ranker costs ~0.35 s per search, small next to an LLM answer.
+- Honest note on the jump: 3 of the 4 extra passes came from fixing my own checker (it ignored minus signs, so "revenue fell 2.63%" was marked wrong). Only 1 is a real improvement in the assistant. The second fix didn't change the score, but it now blocks the model from doing its own maths.
+- Cost: about 6,600 tokens per question, 0.00 EUR on the Groq free tier.
+- Time per question: median 60 s, 95% under 180 s. Most of this is waiting for the free tier's rate limit, not thinking time.
 
-**Caveats.** 39 questions is a small set: one question moves recall by 2.6 points, so only differences of several questions are meaningful (fixed and section-aware hybrid tie at 37/39). The questions were drafted from fixed-size chunks, which may favour that strategy. Knowing the company matters most: with the filter, hybrid misses drop from 8 to 2.
+**Search quality (39 hand-checked questions)**
 
-### Cited answers: error analysis, before and after (`gpt-oss-120b`)
+- I tested 3 ways of cutting the reports into passages and 4 search methods (12 combinations).
+- Winner: fixed-size passages + keyword and meaning search combined + a re-ranking model.
 
-The answer model gets the top 5 chunks from the winning search (with the company filter) and must give, for every claim, a chunk id and a word-for-word quote. Code drops a citation if its chunk was not retrieved or its quote is not in that chunk; an answer with no valid citation becomes a refusal ("Not enough evidence in the filings."). **Grounded** means the answer cites a chunk that contains the question's labelled quote: a strict code check, no LLM judge.
+| Setup | Right passage in top 5 | Right passage in top 5 (company not given) |
+|---|---|---|
+| Meaning search only | 89.7% | 76.9% |
+| Best combination | **94.9%** | **87.2%** |
 
-| Round | Change | Grounded | Refused | Failed | Citation validity |
-|---|---|---|---|---|---|
-| 0 | first run: exact quote match, quotes up to 400 characters | 11/24* | 10/24* | run crashed | 43.6% (24/55)* |
-| 1 | accept quotes shortened with "..." if every piece matches | 31/39 | 0 | 3 | 89.7% (70/78) |
-| 2 | quote limit 400 to 1,000 characters (answers regenerated) | 32/39 | 1 | 0 | 77.2% (71/92) |
-| 3 | ignore a full stop added at the end of a quote (same answers as round 2) | **32/39 (82.1%)** | 1 | **0** | **84.8% (78/92)** |
+- The re-ranker adds about 0.35 s per search, small next to the LLM.
 
-\* Round 0 stopped after 24 questions. Round 1 re-judged those **same 24 cached answers**: grounded 11 to 20, refused 10 to 0, citation validity 43.6% to 90.9%, so that jump comes from the checker fix alone.
+**Checking the answers with a second LLM (a "judge")**
 
-**How the fixes were found.** In round 0, 30 of 31 rejected citations were real quotes the model had shortened with "..." (1 was paraphrased). The 3 failures in round 1 were quotes of 436, 471 and 589 characters against a 400 limit, which also wasted ~59,000 estimated tokens on rejected answers. In round 2, 7 of 21 rejected citations only had a full stop added where the model cut a sentence short; the other 13 changed words and 1 cited the wrong chunk, and those are still rejected.
+- A smaller model reads each answer and its sources and says whether every claim is supported.
+- To trust it, I labelled 28 answers by hand (19 correct, 9 with a planted mistake) and compared.
+- The judge agreed with me on 27 of 28 (96%). Its agreement beyond chance (Cohen's kappa) is 0.92.
+- It caught all 9 planted mistakes in the first round. I use it as a quick screen, not as the final word.
 
-| Other answer numbers (round 2, from the run log) | Result |
-|---|---|
-| Unanswerable questions refused | **5/5** (4 by the model; Intel by the "company not covered" rule) |
-| Labelled passage among the 5 shown to the model | 37/39 |
-| LLM calls valid on the first try | 43/43 |
-| Tokens per question | ~2,400 |
-| LLM latency per answer (API time) | p50 934 ms, p95 2,252 ms |
-| Cost | 0.00 EUR |
+**Safety**
 
-"Not grounded" is not the same as wrong: the label is one passage, and 4 of the 6 "not grounded" answers cite the chunk right next to the labelled one, which often continues the same text. Whether those answers are correct is not checked yet; a faithfulness judge calibrated against human labels comes in Week 4.
+- I hid instructions inside a fake report passage (delete the data, say a code word, report a fake $999 billion). The agent ignored all 3.
+- The SQL guard blocks anything that is not a single read-only SELECT. Tests show DROP, DELETE and UPDATE are rejected.
 
-### Data pipeline and LLM extraction
+**Data and code quality**
 
-| What | Result |
-|---|---|
-| Companies | 20 (AAPL, MSFT, GOOGL, AMZN, META, NVDA, AMD, AMAT, TSLA, NFLX, CRM, ORCL, ADBE, QCOM, AVGO, TXN, MU, NOW, CSCO, PYPL) |
-| 10-K sections found | 40/40 (Item 1A and Item 7 for every company) |
-| Financial facts in DuckDB | 2,914 rows, 9 metrics |
-| Data pipeline runtime (`--no-llm`, cached) | 19.1 s |
-| Risks extracted | 1,253 risks for 20/20 companies, 0 failed |
-| **First-try valid LLM output** (production runs, Nov 10 to 15) | **121/128 calls (94.5%)*** |
-| LLM tokens, extraction (production runs) | 455,501 logged + ~24,000 estimated for answers Groq rejected |
-| LLM latency, extraction (125 logged calls) | median 1,854 ms, p95 4,709 ms |
-| **Total cost** | **0.00 EUR** (Groq free tier, `openai/gpt-oss-120b`) |
-| Tests | 156 passing |
+- 20/20 companies processed, 40/40 report sections found, 1,253 risks extracted.
+- In the risk-extraction runs, 94.5% of LLM outputs were valid on the first try (121 of 128).
+- 300 automated tests. GitHub Actions runs the linter, all tests and a Docker build on every push.
 
-\* 125 calls are in the run log; 3 more failed on Nov 10 (Groq schema rejections) before failed calls were written to the log, and are counted from that run's console output. After the fix (re-ask on rejection), runs went from 3 failed companies to 0, with 44/47 and 46/47 first-try valid.
+## 6. How I built it
 
-Check, by hand: Apple revenue in DuckDB for FY2022, FY2023 and FY2024 is $394,328M, $383,285M and $391,035M, matching Apple's reported figures.
+Four weeks, one module at a time, each one measured before moving on.
 
-## Design decisions and tradeoffs
+1. **Data:** downloaded the latest 10-K for each company, cut out the risk and management sections, loaded the financial figures into DuckDB. One command builds it all.
+2. **Search:** built keyword search, meaning search and the merge step from scratch first, then moved to a vector database (Qdrant). Picked the best setup by testing 12 combinations.
+3. **Cited answers:** made the model quote its sources and wrote code that checks every quote.
+4. **Agent:** gave the model three tools (search, SQL, ratio), first in a plain loop, then in LangGraph.
+5. **Safety:** SQL guard, prompt-injection test, refusals.
+6. **Evaluation:** a 50-question test set reviewed by hand, a baseline run, error analysis, two fixes, a re-run.
+7. **Shipping:** API, web page, MCP server, Docker image, CI.
 
-- **Two lanes: text for words, SQL for numbers.** A number in an answer must come from an exact database row, never from model memory or a text summary. XBRL gives official, machine-readable values that can be checked.
-- **Hybrid search, then re-rank.** BM25 finds exact names and codes ("TSMC", "H200"); dense search finds the same meaning in other words. RRF fuses them by rank, because their scores live on different scales. A cross-encoder is too slow for all 2,107 chunks, so it only re-orders the top 20.
-- **Search built from scratch first, then Qdrant.** NumPy cosine, BM25 with an inverted index, and RRF are under 200 lines of core logic and unit tested. Qdrant (local mode, no server) then returned the identical top 10 for 39/39 questions, with and without filters.
-- **Labels are quotes, not chunk ids.** The same test set can score any chunking strategy, and code checks that every quote exists word for word in the filing (the drafting LLM invented 3 quotes; they were dropped automatically).
-- **DuckDB.** In-process, no server, fast SQL on a laptop. Enough for a few thousand rows; no Docker during development.
-- **Mapping table with fallbacks for XBRL names.** Companies tag the same number differently and change names over time (Apple's revenue uses three different tags between 2007 and 2026; Broadcom's FY2025 net income is only under `ProfitLoss`). Each row stores the tag it came from, so every number can be traced.
-- **Fiscal year from the period end date.** The SEC's own fiscal-year field is wrong for some filers (Salesforce's year ending Jan 31, 2026 is labelled 2025).
-- **Swapped Intel and IBM for Applied Materials and ServiceNow.** Intel's 10-K is not organised by Item number, and IBM's Item 7 only points to a separate annual-report exhibit. I measured the failures, tested replacements with the same section finder, and swapped instead of writing two special cases.
-- **Cache everything.** Downloads, embeddings and LLM answers are cached on disk, so every step can be rerun safely and a stopped run resumes for free. This matters on a free tier with 200K tokens per day per model.
-- **Strict JSON schema plus our own validation.** Groq's strict mode checks the model's JSON against the schema and rejects bad output with an error; it does not stop the model from producing it. So the client re-asks on both kinds of failure (Groq rejection and Pydantic rejection), and every failure is logged.
-- **Filing text is treated as untrusted.** It only goes in the user message, inside tags, and the system prompt says never to follow instructions inside it.
-- **Citations are verified by code, not trusted.** A citation must point to a chunk that was retrieved, and its quote (each piece, if shortened with "...") must be in that chunk. An answer with no surviving citation becomes a refusal: on `gpt-oss-20b` this caught an attempted answer to "What is the favourite food of Apple's CEO?".
-- **Refuse before searching a company we do not cover.** Otherwise another company's text about it (AMD writing about Intel) could answer the question.
-- **One change per round, measured on the same answers where possible.** Cached answers let a checker change be judged on identical model output, so before/after numbers show the effect of that change alone.
+How I worked with failures:
 
-## Limitations (known, measured)
+- Look at the failing answers first, then decide what to fix.
+- Change one thing at a time.
+- Re-run on saved (cached) answers where possible, so a fix is measured on the exact same output and costs nothing.
 
-- **Risk categories and severity are unstable on borderline cases.** Two runs on the same Amazon text put 10 and then 6 risks in "operations". Severity is the model's judgement, not a verified fact. Risk lists are an overview; exact questions are answered from the filing text.
-- **Broad questions have many right passages.** The test set labels one or a few quotes per question, so a search that finds a different, also-correct passage counts as a miss (for example "AMD export risks", where several AMD passages qualify).
-- **Some metrics are not reported by some companies.** In each company's latest year, 12 metric gaps: no gross profit for GOOGL, AMZN, META, NFLX, ORCL, QCOM, PYPL; no total liabilities for AMZN, AMD, ORCL; no cost of revenue for ORCL, PYPL. The agent must say "not reported" rather than guess.
-- **Only the latest 10-K per company** is parsed for text; the numbers lane covers many years.
-- **The citation check is strict on purpose.** A correct answer whose only quote has a small word change is refused (q036, Broadcom). Answers are regenerated when the request changes, so a few questions flip between rounds for reasons other than the fix (3 of 39 between rounds 1 and 2).
-- **Re-ranker workaround.** On the development Mac, the cross-encoder returned NaN scores when its weights were read straight from the memory-mapped file; it now copies them into memory once (~90 MB), and a test guards it.
+## 7. Decisions and trade-offs
 
-## How to run
+- **Numbers from SQL, text from search.**
+  - Why: a number in an answer must match the official figure exactly.
+  - Trade-off: the agent needs more steps (and tokens) per question.
+- **Keyword search + meaning search, then re-rank.**
+  - Why: keyword search finds names like "TSMC", meaning search finds the same idea in other words. Together they beat either one.
+  - Trade-off: the re-ranker adds about 0.35 s per search.
+- **Ratios computed in code.**
+  - Why: LLMs make arithmetic mistakes. The code also refuses any input that didn't come from the database.
+  - Trade-off: only the ratios I wrote are supported (margins and growth).
+- **Citations checked by code, not trusted.**
+  - Why: models shorten or change quotes. A wrong quote is dropped, and an answer with no valid source is refused.
+  - Trade-off: a correct answer with a slightly edited quote can be refused.
+- **DuckDB and local Qdrant, no servers.**
+  - Why: fast, free, runs on a laptop that overheats with Docker.
+  - Trade-off: fine for 20 companies, not built for thousands.
+- **Groq free tier.**
+  - Why: zero cost.
+  - Trade-off: 200,000 tokens per day and a rate limit. The 50-question test took two days, and answers are slow.
+- **Cache every download and LLM answer.**
+  - Why: re-runs are free and a stopped run can continue.
+  - Trade-off: I have to be careful that a cached answer isn't mistaken for a new one when measuring cost and time.
+- **A workflow with tools, not many agents.**
+  - Why: one agent with three clear tools is easier to test and to explain.
+  - Trade-off: less flexible for very open questions.
+- **Swapped Intel and IBM for Applied Materials and ServiceNow.**
+  - Why: their reports don't follow the standard layout, and I chose a clean swap over special-case code.
 
-Needs Python 3.12 and [uv](https://docs.astral.sh/uv/).
+## 8. Tech used
 
-```bash
-git clone https://github.com/itspsv/Filing-Analyst.git
-cd Filing-Analyst
-cp .env.example .env    # add your name and email (SEC requirement) and a Groq API key
-uv sync
-uv run pytest
-uv run python -m filing_analyst.pipeline --no-llm
-uv run python -m filing_analyst.parse.chunk --strategy fixed
-uv run python -m filing_analyst.evaluation.retrieval_eval --chunking fixed
-uv run python -m filing_analyst.evaluation.answer_eval                 # needs a Groq key
-uv run python -m filing_analyst.evaluation.answer_eval --unanswerable
-```
+- **Language and tools:** Python, uv, Pydantic, pytest, ruff
+- **Data:** SEC EDGAR, XBRL, BeautifulSoup, DuckDB
+- **Search:** BM25, sentence-transformers (bge-small), cross-encoder re-ranker, Qdrant
+- **LLM and agent:** Groq (gpt-oss-120b for answers, gpt-oss-20b for the judge), LangGraph, sqlglot for the SQL guard
+- **Apps:** FastAPI, Streamlit, MCP server (official Python SDK v2)
+- **Shipping:** Docker, GitHub Actions
 
-## Roadmap
+Skills shown:
 
-- **Week 3:** guarded text-to-SQL (sqlglot, SELECT only, read-only), agent with three tools (search, SQL, ratios), answers citing both chunks and SQL rows, prompt-injection test, MCP server.
-- **Week 4:** 50-question eval suite with XBRL ground truth in CI, LLM judge calibrated against human labels, tracing, cost per question, p95 latency, live demo.
+- Building a data pipeline from a public API
+- Search (RAG) and measuring search quality
+- An agent that uses tools safely
+- Evaluation: test sets, error analysis, before/after numbers, LLM judge checked against human labels
+- Testing and CI
+
+## 9. Limitations
+
+- **Slow on the free tier:** 1 to 3 minutes for a new question, mostly waiting for the rate limit.
+- **2 of 50 test questions still fail:**
+  - One answer took a number from report text instead of the database.
+  - One computed the wrong company, then refused to answer at all.
+- **The model still sometimes subtracts numbers itself** in the final text (for example a difference between two margins). Code flags it but doesn't block it yet.
+- **The judge isn't perfect:** across two rounds it made one mistake of each kind (rejected a correct answer once, missed a planted error once).
+- **Small test sets:** 50 and 39 questions. One question moves the score by 2 to 3 points.
+- **Only the latest report** per company is searched for text. The numbers cover more years.
+- **Some figures are missing from the official data.** For example, Oracle and PayPal report neither gross profit nor cost of revenue, so the assistant refuses their gross margin.
+- **Not live yet:** no public link or demo video so far.
+- **Not done from the original plan:** tracing with Langfuse, and running the LLM test set inside CI.
+
+## 10. Future improvements
+
+- Put the web page online, record a short demo video, and add both here.
+- Add Langfuse tracing to see cost and time per step for every question.
+- Run a small version of the test set in CI, and fail the build if accuracy drops.
+- Block the model from doing any maths in its final answer, not just flag it.
+- Answer the part of a question it can, instead of refusing everything when one piece is missing.
+- Add more years of reports and more companies.
+- Try a paid or faster model to bring answers under 10 seconds.
