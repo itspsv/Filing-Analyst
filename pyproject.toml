@@ -18,6 +18,7 @@ dependencies = [
     "qdrant-client==1.20.0",
     "sentence-transformers==6.2.0",
     "sqlglot==30.29.0",
+    "streamlit==1.67.0",
     "tokenizers==0.23.3",
     "torch==2.14.1",
     "uvicorn==0.54.0",
@@ -44,6 +45,8 @@ constraint-dependencies = [
     # pulled in by mcp (Nov 18, 2026)
     "python-multipart==0.0.33",
     "sse-starlette==3.6.0",
+    # pulled in by streamlit (Nov 30, 2026; 7.1.1 was 9 days old)
+    "watchdog==7.1.0",
 ]
 
 # Linux (CI, Docker) gets the CPU-only torch build: the default one pulls several GB of
