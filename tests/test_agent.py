@@ -353,3 +353,36 @@ def test_the_model_sees_every_company_by_name() -> None:
     company_field = search_spec["function"]["parameters"]["properties"]["company"]["description"]
     for text in (SYSTEM_PROMPT, company_field):
         assert all(f"{t} {COMPANY_NAMES[t]}" in text for t in COMPANIES)
+
+
+def test_ratio_input_the_model_computed_itself_is_refused(run: Callable, db: Path) -> None:
+    """Golden g11 (Nov 30): the model passed gross_profit = revenue - cost_of_revenue it had
+    worked out itself. The tool refuses it; with the SQL values the ratio works."""
+    made_up = {"gross_profit": 150_000_000_000, "revenue": 215938000000}
+    from_sql = {"gross_profit": 153463000000, "revenue": 215938000000}
+    steps = [
+        says(call("query_financials", {"sql": SQL})),
+        says(call("compute_ratio", {"name": "gross_margin", "inputs": made_up})),
+        says(call("compute_ratio", {"name": "gross_margin", "inputs": from_sql})),
+        says(),
+    ]
+    result = run("NVIDIA gross margin FY2026?", ScriptedClient(steps, refuse), runner(db))
+    refused, computed = result.trace[1], result.trace[2]
+    assert refused.error and "gross_profit=150,000,000,000 is not a value" in refused.result
+    assert not computed.error and computed.result == "gross_margin = 71.07%"
+
+
+NET_MARGIN = {"name": "net_margin", "inputs": {"net_income": 1.0, "revenue": 4.0}}
+
+
+def test_ratio_before_any_sql_is_refused(run: Callable, db: Path) -> None:
+    steps = [says(call("compute_ratio", NET_MARGIN)), says()]
+    result = run("Margin?", ScriptedClient(steps, refuse), runner(db))
+    assert result.trace[0].error
+    assert "not a value from any query_financials" in result.trace[0].result
+
+
+def test_without_allowed_inputs_compute_ratio_is_unguarded(db: Path) -> None:
+    """The MCP server is stateless: it cannot know a host's earlier SQL results."""
+    outcome = runner(db).run("compute_ratio", json.dumps(NET_MARGIN))
+    assert outcome.error is None and outcome.ratio.percent == "25.00%"

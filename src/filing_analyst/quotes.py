@@ -2,7 +2,10 @@
 
 import re
 
-FANCY_TO_PLAIN = {"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-"}
+# Hyphens U+2010 to U+2012 and the minus U+2212: the model writes "well\u2011funded" where the
+# filing has "well-funded" (g21, Nov 30: a correct quote was rejected and the answer refused).
+FANCY_TO_PLAIN = {"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-",
+                  "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2212": "-"}  # fmt: skip
 
 
 def normalize_for_match(text: str) -> str:

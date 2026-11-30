@@ -42,7 +42,15 @@ SETS = {
     "dev": ("agent_questions.jsonl", Decimal(0), "agent_report"),
     "golden": ("golden.jsonl", TOLERANCE, "golden_report"),  # 1%, as CLAUDE.md section 9
 }
-PERCENT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*%")
+# A percentage and its sign: a minus ("-" or the Unicode minus) right before the number, or a
+# word of decrease right before it ("fell by 46.50%"). Baseline Nov 30: the sign was ignored, so
+# 3 correct negative-growth answers failed (and "-2.93%" would have passed for +2.93%).
+PERCENT = re.compile(r"(?:(?<!\w)([-\u2212]))?(\d[\d,]*(?:\.\d+)?)\s*%")
+DECREASE_BEFORE = re.compile(
+    r"\b(?:decreas|declin|fell|fall|dropp?|shr[ai]nk|down|lower|contract)\w*\s+(?:by\s+)?"
+    r"(?:about\s+|approximately\s+|roughly\s+|nearly\s+|around\s+)?$",
+    re.I,
+)
 
 
 class Figure(BaseModel):
@@ -99,10 +107,22 @@ def _decimal(text: str) -> Decimal:
     return Decimal(text.replace(",", "").rstrip("."))
 
 
+def signed_percents(text: str) -> list[Decimal]:
+    """Each percentage with its sign. An explicit minus wins, so "decreased by -2.93%" reads
+    as -2.93: the number is right; the double negative is left to the judge."""
+    percents = []
+    for m in PERCENT.finditer(text):
+        value = _decimal(m.group(2))
+        if m.group(1) or DECREASE_BEFORE.search(text[max(0, m.start() - 40) : m.start()]):
+            value = -value
+        percents.append(value)
+    return percents
+
+
 def written_numbers(answer: str) -> tuple[list[Decimal], list[Decimal]]:
-    """(amounts in plain units, percentages) written in an answer."""
+    """(amounts in plain units, signed percentages) written in an answer."""
     text = CHUNK_REF.sub(" ", answer)
-    percents = [_decimal(m) for m in PERCENT.findall(text)]
+    percents = signed_percents(text)
     text = PERCENT.sub(" ", text)
     amounts = [_decimal(n) * UNITS[unit.lower()] for n, unit in SCALED.findall(text)]
     amounts += [_decimal(n) for n in NUMBER.findall(SCALED.sub(" ", text))]
@@ -184,9 +204,12 @@ def run_items(
     tolerance: Decimal = Decimal(0),
     save: Callable[[AgentScore], None] = lambda score: None,
     budget_left: Callable[[], int] | None = None,
+    skip_uncached: bool = False,
 ) -> list[AgentScore]:
     """Stops before a question when less than one question's token budget is left today, so
-    no question is split across two days (its second half would replay from the cache)."""
+    no question is split across two days (its second half would replay from the cache).
+    skip_uncached (with a daily limit of 0): a question that needs a new LLM call is left
+    unscored for a later --resume run instead of stopping the run."""
     scores = []
     for item in items:
         if budget_left is not None and (left := budget_left()) < TOKEN_BUDGET:
@@ -197,7 +220,10 @@ def run_items(
         try:
             result = run(item.question, client, runner)
         except DailyBudgetExceeded:
-            raise  # out of budget: stop; a rerun resumes from the cache
+            if not skip_uncached:
+                raise  # out of budget: stop; a rerun resumes from the cache
+            print(f"{item.qid} not fully in the cache: left for a run with tokens")
+            continue
         except LLMError as err:
             scores.append(failed(item, err, time.perf_counter() - started))
         else:
@@ -264,6 +290,9 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=None, help="only the first N questions")
     parser.add_argument("--ids", default=None, help="comma-separated qids, e.g. a01,a07")
     parser.add_argument("--resume", action="store_true", help="continue a stopped run")
+    parser.add_argument("--cache-only", action="store_true",
+                        help="replay from the LLM cache at 0 tokens; questions that need new "
+                        "LLM calls are left for a later --resume run")  # fmt: skip
     args = parser.parse_args()
     settings = Settings()
     if args.model:
@@ -283,10 +312,13 @@ def main() -> None:
     search = load_default_search(settings)
     search("warm-up", None)  # model loading stays out of the timings
     runner = ToolRunner(search, settings.facts_db)
+    if args.cache_only:  # a cache miss raises before any API call
+        settings = settings.model_copy(update={"llm_daily_token_limit": 0})
     client = LLMClient(settings)
     new = run_items(todo, client, runner, tolerance=tolerance,
                     save=lambda s: append_score(partial, s),
-                    budget_left=client.tokens_left_today)  # fmt: skip
+                    budget_left=None if args.cache_only else client.tokens_left_today,
+                    skip_uncached=args.cache_only)  # fmt: skip
     scores = in_item_order(items, done + new)
     if not scores:
         print(f"\n{len(done) + len(new)}/{len(items)} scored, saved in {partial}. Run again "

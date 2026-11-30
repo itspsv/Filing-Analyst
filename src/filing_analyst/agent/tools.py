@@ -6,6 +6,7 @@ go back to the model as a message so it can try again; they never crash the loop
 
 import json
 import re
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -118,6 +119,21 @@ def _error(message: str) -> ToolOutcome:
     return ToolOutcome(text=json.dumps({"error": message}), error=message)
 
 
+class UntracedInput(ValueError):
+    """A compute_ratio input that is not a value from this question's SQL results."""
+
+
+def sql_values(queries: Iterable[QueryResult]) -> set[float]:
+    """Every number in the SQL rows fetched so far: the only allowed compute_ratio inputs."""
+    return {
+        float(v)
+        for q in queries
+        for row in q.rows
+        for v in row
+        if isinstance(v, int | float) and not isinstance(v, bool)
+    }
+
+
 class ToolRunner:
     def __init__(
         self, search: Search, db_path: Path, company_names: dict[str, str] | None = None
@@ -125,7 +141,11 @@ class ToolRunner:
         self.search, self.db_path = search, db_path
         self.names = load_company_names(db_path) if company_names is None else company_names
 
-    def run(self, name: str, arguments: str) -> ToolOutcome:
+    def run(
+        self, name: str, arguments: str, allowed_inputs: Collection[float] | None = None
+    ) -> ToolOutcome:
+        """allowed_inputs: the SQL values of this question, so compute_ratio only works on
+        figures from the database (the agent passes them; the stateless MCP server cannot)."""
         try:
             args = json.loads(arguments or "{}")
         except json.JSONDecodeError:
@@ -137,7 +157,7 @@ class ToolRunner:
             if name == "query_financials":
                 return self._sql(str(args["sql"]))
             if name == "compute_ratio":
-                return self._ratio(str(args["name"]), dict(args["inputs"]))
+                return self._ratio(str(args["name"]), dict(args["inputs"]), allowed_inputs)
         except KeyError as err:
             return _error(f"missing argument {err} for {name}")
         except (SQLRejected, QueryFailed, RatioError, TypeError, ValueError) as err:
@@ -158,6 +178,15 @@ class ToolRunner:
         result = query_financials(sql, self.db_path, max_rows=AGENT_MAX_ROWS)
         return ToolOutcome(text=result.model_dump_json(), query=result)
 
-    def _ratio(self, name: str, inputs: dict) -> ToolOutcome:
-        result = compute_ratio(name, {k: float(v) for k, v in inputs.items()})
+    def _ratio(self, name: str, inputs: dict, allowed: Collection[float] | None) -> ToolOutcome:
+        values = {k: float(v) for k, v in inputs.items()}
+        untraced = {k: v for k, v in values.items() if allowed is not None and v not in allowed}
+        if untraced:  # Nov 30, g11: the model subtracted revenue - cost_of_revenue itself
+            shown = ", ".join(f"{k}={v:,.0f}" for k, v in untraced.items())
+            raise UntracedInput(
+                f"{shown} is not a value from any query_financials result of this question. "
+                "Pass figures exactly as SQL returned them and never compute them yourself; "
+                "for gross margin without gross_profit pass revenue and cost_of_revenue."
+            )
+        result = compute_ratio(name, values)
         return ToolOutcome(text=result.model_dump_json(), ratio=result)

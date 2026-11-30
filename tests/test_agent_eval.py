@@ -25,6 +25,7 @@ from filing_analyst.evaluation.agent_eval import (
     summarize,
     written_numbers,
 )
+from filing_analyst.llm import DailyBudgetExceeded
 
 MARGIN = Figure(what="NVDA gross margin FY2026", percent="71.07%")
 REVENUE = Figure(what="NVDA revenue FY2026", value=215938000000)
@@ -213,3 +214,41 @@ def test_resume_merges_both_days_in_question_order(tmp_path: Path) -> None:
     merged = in_item_order(items, done + day2)
     assert [s.qid for s in merged] == ["g01", "g02", "g03"]
     assert merged[1].tokens == 900  # day 1's real tokens kept, not a cached replay's 0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Tesla's net income fell by 46.50% from 2024 to 2025.", True),
+        ("Qualcomm's revenue decreased by 2.63%.", True),
+        ("Revenue declined approximately 2.63% year over year.", True),
+        ("Growth was -2.63%.", True),
+        ("Growth was \u22122.63%.", True),  # Unicode minus
+        ("Revenue decreased by -2.63%.", True),  # double negative: number right, wording to judge
+        ("Qualcomm's revenue grew by 2.63%.", False),  # wrong direction now fails
+        ("Revenue changed 2.63%.", False),  # no sign at all is read as positive
+    ],
+)
+def test_negative_growth_needs_a_minus_or_a_word_of_decrease(text: str, expected: bool) -> None:
+    """Baseline Nov 30: g16, g17, g35 were right but failed; the sign was ignored both ways."""
+    drop = Figure(what="QCOM revenue growth", percent="-2.63%")
+    target = drop if "46.50" not in text else Figure(what="TSLA growth", percent="-46.50%")
+    assert figure_found(target, text) is expected
+
+
+def test_positive_percent_is_not_turned_negative_by_unrelated_words() -> None:
+    assert figure_found(MARGIN, "Gross margin was 71.07%, down from 75.0% a year ago.")
+
+
+def test_cache_only_skips_questions_that_need_new_llm_calls() -> None:
+    def run(question: str, client, runner) -> AgentResult:
+        if question == "needs tokens":
+            raise DailyBudgetExceeded("limit 0")
+        return fake_run(question, client, runner)
+
+    items = numbered(3)
+    items[1].question = "needs tokens"
+    scores = run_items(items, None, None, run=run, skip_uncached=True)
+    assert [s.qid for s in scores] == ["g01", "g03"]  # g02 waits for a --resume run
+    with pytest.raises(DailyBudgetExceeded):
+        run_items(items, None, None, run=run)  # a normal run still stops

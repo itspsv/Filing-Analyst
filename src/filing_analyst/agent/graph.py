@@ -34,7 +34,7 @@ from filing_analyst.agent.loop import (
     describe,
     print_step,
 )
-from filing_analyst.agent.tools import TOOL_SPECS, ToolRunner
+from filing_analyst.agent.tools import TOOL_SPECS, ToolRunner, sql_values
 from filing_analyst.answer import Answer, load_default_search
 from filing_analyst.config import Settings
 from filing_analyst.llm import CallStats, DailyBudgetExceeded, LLMClient, LLMError
@@ -113,7 +113,8 @@ def build_graph(
         )
         for call in state["pending"]:
             name, arguments = call["function"]["name"], call["function"]["arguments"]
-            outcome = runner.run(name, arguments)
+            allowed = sql_values(QueryResult(**q) for q in queries.values())
+            outcome = runner.run(name, arguments, allowed)
             chunks |= {c.chunk_id: c.model_dump() for c in outcome.chunks}
             if outcome.query:
                 queries[outcome.query.query_id] = outcome.query.model_dump()

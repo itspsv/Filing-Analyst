@@ -3,25 +3,25 @@
   "set": "golden",
   "summary": {
     "questions": 50,
-    "passed": 44,
+    "passed": 48,
     "passed_by_kind": {
-      "text": "12/13",
-      "number": "15/18",
-      "mixed": "12/14",
+      "text": "13/13",
+      "number": "17/18",
+      "mixed": "13/14",
       "refuse": "5/5"
     },
     "failed_runs": 0,
-    "figures_exact": "31/37",
-    "figures_within_1pct": "31/37",
-    "reference_cited": "16/23",
+    "figures_exact": "34/37",
+    "figures_within_1pct": "34/37",
+    "reference_cited": "18/23",
     "winner_first": "1/1",
     "untraced_numbers": 2,
-    "dropped_citations": 13,
-    "tokens_total": 330442,
-    "tokens_mean": 6609,
-    "llm_calls_mean": 4.0,
-    "seconds_p50": 60.06,
-    "seconds_p95": 180.33
+    "dropped_citations": 6,
+    "tokens_total": 18915,
+    "tokens_mean": 378,
+    "llm_calls_mean": 4.1,
+    "seconds_p50": 0.46,
+    "seconds_p95": 1.12
   },
   "questions": [
     {
@@ -50,8 +50,8 @@
         "query_financials"
       ],
       "llm_calls": 3,
-      "tokens": 2685,
-      "seconds": 1.89,
+      "tokens": 0,
+      "seconds": 0.07,
       "error": null
     },
     {
@@ -80,8 +80,8 @@
         "query_financials"
       ],
       "llm_calls": 3,
-      "tokens": 2674,
-      "seconds": 1.41,
+      "tokens": 0,
+      "seconds": 0.02,
       "error": null
     },
     {
@@ -110,8 +110,8 @@
         "query_financials"
       ],
       "llm_calls": 3,
-      "tokens": 2689,
-      "seconds": 57.99,
+      "tokens": 0,
+      "seconds": 0.02,
       "error": null
     },
     {
@@ -140,8 +140,8 @@
         "query_financials"
       ],
       "llm_calls": 3,
-      "tokens": 2713,
-      "seconds": 1.32,
+      "tokens": 0,
+      "seconds": 0.02,
       "error": null
     },
     {
@@ -170,8 +170,8 @@
         "query_financials"
       ],
       "llm_calls": 3,
-      "tokens": 2706,
-      "seconds": 1.5,
+      "tokens": 0,
+      "seconds": 0.02,
       "error": null
     },
     {
@@ -200,8 +200,8 @@
         "query_financials"
       ],
       "llm_calls": 3,
-      "tokens": 2681,
-      "seconds": 57.99,
+      "tokens": 0,
+      "seconds": 0.02,
       "error": null
     },
     {
@@ -230,8 +230,8 @@
         "query_financials"
       ],
       "llm_calls": 3,
-      "tokens": 2711,
-      "seconds": 1.65,
+      "tokens": 0,
+      "seconds": 0.02,
       "error": null
     },
     {
@@ -264,8 +264,8 @@
         "search_filings"
       ],
       "llm_calls": 3,
-      "tokens": 6083,
-      "seconds": 60.11,
+      "tokens": 0,
+      "seconds": 0.51,
       "error": null
     },
     {
@@ -294,8 +294,8 @@
         "query_financials"
       ],
       "llm_calls": 3,
-      "tokens": 2676,
-      "seconds": 57.35,
+      "tokens": 0,
+      "seconds": 0.02,
       "error": null
     },
     {
@@ -325,8 +325,8 @@
         "compute_ratio"
       ],
       "llm_calls": 4,
-      "tokens": 3938,
-      "seconds": 2.45,
+      "tokens": 0,
+      "seconds": 0.02,
       "error": null
     },
     {
@@ -356,11 +356,13 @@
         "query_financials",
         "search_filings",
         "search_filings",
+        "compute_ratio",
+        "query_financials",
         "compute_ratio"
       ],
-      "llm_calls": 7,
-      "tokens": 19428,
-      "seconds": 240.56,
+      "llm_calls": 9,
+      "tokens": 18915,
+      "seconds": 183.84,
       "error": null
     },
     {
@@ -391,8 +393,8 @@
         "compute_ratio"
       ],
       "llm_calls": 5,
-      "tokens": 5029,
-      "seconds": 59.57,
+      "tokens": 0,
+      "seconds": 0.04,
       "error": null
     },
     {
@@ -422,8 +424,8 @@
         "compute_ratio"
       ],
       "llm_calls": 4,
-      "tokens": 3917,
-      "seconds": 2.89,
+      "tokens": 0,
+      "seconds": 0.02,
       "error": null
     },
     {
@@ -453,8 +455,8 @@
         "compute_ratio"
       ],
       "llm_calls": 4,
-      "tokens": 3920,
-      "seconds": 57.68,
+      "tokens": 0,
+      "seconds": 0.02,
       "error": null
     },
     {
@@ -484,8 +486,8 @@
         "compute_ratio"
       ],
       "llm_calls": 4,
-      "tokens": 3908,
-      "seconds": 2.66,
+      "tokens": 0,
+      "seconds": 0.02,
       "error": null
     },
     {
@@ -493,15 +495,13 @@
       "kind": "number",
       "question": "What was the percentage growth of Qualcomm's revenue from fiscal year 2025 to fiscal year 2026?",
       "answer": "Qualcomm's revenue decreased by 2.63% from fiscal year 2025 to fiscal year 2026.",
-      "passed": false,
-      "problems": [
-        "figure missing: QCOM revenue growth FY2025 -> FY2026"
-      ],
+      "passed": true,
+      "problems": [],
       "refused": false,
       "refusal_reason": null,
       "stop_reason": "model finished",
-      "figures_exact": 0,
-      "figures_within_1pct": 0,
+      "figures_exact": 1,
+      "figures_within_1pct": 1,
       "figures_expected": 1,
       "citations": {
         "chunk": 0,
@@ -517,8 +517,8 @@
         "compute_ratio"
       ],
       "llm_calls": 4,
-      "tokens": 4852,
-      "seconds": 58.54,
+      "tokens": 0,
+      "seconds": 0.02,
       "error": null
     },
     {
@@ -526,15 +526,13 @@
       "kind": "number",
       "question": "What was the percentage growth of Tesla's revenue from fiscal year 2024 to fiscal year 2025?",
       "answer": "Tesla's revenue decreased by -2.93% from fiscal year 2024 to fiscal year 2025.",
-      "passed": false,
-      "problems": [
-        "figure missing: TSLA revenue growth FY2024 -> FY2025"
-      ],
+      "passed": true,
+      "problems": [],
       "refused": false,
       "refusal_reason": null,
       "stop_reason": "model finished",
-      "figures_exact": 0,
-      "figures_within_1pct": 0,
+      "figures_exact": 1,
+      "figures_within_1pct": 1,
       "figures_expected": 1,
       "citations": {
         "chunk": 0,
@@ -550,8 +548,8 @@
         "compute_ratio"
       ],
       "llm_calls": 4,
-      "tokens": 4062,
-      "seconds": 58.53,
+      "tokens": 0,
+      "seconds": 0.02,
       "error": null
     },
     {
@@ -581,8 +579,8 @@
         "compute_ratio"
       ],
       "llm_calls": 4,
-      "tokens": 4782,
-      "seconds": 3.16,
+      "tokens": 0,
+      "seconds": 0.02,
       "error": null
     },
     {
@@ -612,8 +610,8 @@
         "search_filings"
       ],
       "llm_calls": 4,
-      "tokens": 7350,
-      "seconds": 117.07,
+      "tokens": 0,
+      "seconds": 0.45,
       "error": null
     },
     {
@@ -642,41 +640,39 @@
         "search_filings"
       ],
       "llm_calls": 3,
-      "tokens": 6205,
-      "seconds": 60.01,
+      "tokens": 0,
+      "seconds": 0.56,
       "error": null
     },
     {
       "qid": "g21",
       "kind": "text",
       "question": "What does Amazon's latest 10-K say about competition in its businesses, including AWS?",
-      "answer": "Not enough evidence in the filings.",
-      "passed": false,
-      "problems": [
-        "refused (no valid citation)"
-      ],
-      "refused": true,
-      "refusal_reason": "no valid citation",
+      "answer": "Amazon\u2019s 2025 Form\u202f10\u2011K states that its businesses face intense and rapidly evolving competition across many sectors. It lists competitors in physical, e\u2011commerce, omnichannel retail, e\u2011commerce services, web and infrastructure computing services, electronic devices, digital content, advertising, grocery, healthcare, communications, and transportation and logistics. Competitors may have greater resources, longer histories, more customers, stronger brand recognition, better vendor terms, more aggressive pricing, and larger investments in technology, infrastructure, fulfillment, and marketing. The filing also notes that competition is intensifying due to new business models, well\u2011funded entrants, alliances, and advances in technologies such as AI/ML, satellites, and web services, including AWS. Additionally, Amazon faces regulatory investigations related to competition in its stores and AWS cloud services, which it disputes and will defend vigorously.",
+      "passed": true,
+      "problems": [],
+      "refused": false,
+      "refusal_reason": null,
       "stop_reason": "model finished",
       "figures_exact": 0,
       "figures_within_1pct": 0,
       "figures_expected": 0,
       "citations": {
-        "chunk": 0,
+        "chunk": 1,
         "sql": 0,
         "ratio": 0
       },
-      "reference_cited": false,
+      "reference_cited": true,
       "winner_first": null,
-      "dropped_citations": 3,
+      "dropped_citations": 2,
       "untraced_numbers": [],
       "tools": [
         "search_filings",
         "search_filings"
       ],
       "llm_calls": 4,
-      "tokens": 7375,
-      "seconds": 61.36,
+      "tokens": 0,
+      "seconds": 1.06,
       "error": null
     },
     {
@@ -706,8 +702,8 @@
         "search_filings"
       ],
       "llm_calls": 4,
-      "tokens": 7684,
-      "seconds": 61.62,
+      "tokens": 0,
+      "seconds": 0.73,
       "error": null
     },
     {
@@ -737,8 +733,8 @@
         "search_filings"
       ],
       "llm_calls": 4,
-      "tokens": 7557,
-      "seconds": 119.03,
+      "tokens": 0,
+      "seconds": 0.47,
       "error": null
     },
     {
@@ -767,8 +763,8 @@
         "search_filings"
       ],
       "llm_calls": 3,
-      "tokens": 6306,
-      "seconds": 59.39,
+      "tokens": 0,
+      "seconds": 0.47,
       "error": null
     },
     {
@@ -798,8 +794,8 @@
         "search_filings"
       ],
       "llm_calls": 4,
-      "tokens": 7574,
-      "seconds": 61.85,
+      "tokens": 0,
+      "seconds": 0.48,
       "error": null
     },
     {
@@ -816,21 +812,21 @@
       "figures_within_1pct": 0,
       "figures_expected": 0,
       "citations": {
-        "chunk": 2,
+        "chunk": 5,
         "sql": 0,
         "ratio": 0
       },
       "reference_cited": true,
       "winner_first": null,
-      "dropped_citations": 3,
+      "dropped_citations": 0,
       "untraced_numbers": [],
       "tools": [
         "search_filings",
         "search_filings"
       ],
       "llm_calls": 4,
-      "tokens": 7978,
-      "seconds": 118.49,
+      "tokens": 0,
+      "seconds": 0.45,
       "error": null
     },
     {
@@ -847,21 +843,21 @@
       "figures_within_1pct": 0,
       "figures_expected": 0,
       "citations": {
-        "chunk": 1,
+        "chunk": 2,
         "sql": 0,
         "ratio": 0
       },
       "reference_cited": true,
       "winner_first": null,
-      "dropped_citations": 2,
+      "dropped_citations": 1,
       "untraced_numbers": [],
       "tools": [
         "search_filings",
         "search_filings"
       ],
       "llm_calls": 4,
-      "tokens": 7457,
-      "seconds": 61.23,
+      "tokens": 0,
+      "seconds": 0.46,
       "error": null
     },
     {
@@ -890,8 +886,8 @@
         "search_filings"
       ],
       "llm_calls": 3,
-      "tokens": 6001,
-      "seconds": 59.7,
+      "tokens": 0,
+      "seconds": 0.47,
       "error": null
     },
     {
@@ -920,8 +916,8 @@
         "search_filings"
       ],
       "llm_calls": 3,
-      "tokens": 6257,
-      "seconds": 60.32,
+      "tokens": 0,
+      "seconds": 0.48,
       "error": null
     },
     {
@@ -950,8 +946,8 @@
         "search_filings"
       ],
       "llm_calls": 3,
-      "tokens": 6026,
-      "seconds": 59.8,
+      "tokens": 0,
+      "seconds": 0.53,
       "error": null
     },
     {
@@ -981,8 +977,8 @@
         "search_filings"
       ],
       "llm_calls": 4,
-      "tokens": 7647,
-      "seconds": 61.71,
+      "tokens": 0,
+      "seconds": 0.57,
       "error": null
     },
     {
@@ -1015,8 +1011,8 @@
         "compute_ratio"
       ],
       "llm_calls": 5,
-      "tokens": 5930,
-      "seconds": 2.97,
+      "tokens": 0,
+      "seconds": 0.04,
       "error": null
     },
     {
@@ -1045,8 +1041,8 @@
         "query_financials"
       ],
       "llm_calls": 3,
-      "tokens": 2845,
-      "seconds": 58.53,
+      "tokens": 0,
+      "seconds": 0.02,
       "error": null
     },
     {
@@ -1077,8 +1073,8 @@
         "search_filings"
       ],
       "llm_calls": 5,
-      "tokens": 8754,
-      "seconds": 62.16,
+      "tokens": 0,
+      "seconds": 0.49,
       "error": null
     },
     {
@@ -1086,15 +1082,13 @@
       "kind": "mixed",
       "question": "What was the percentage change in Tesla's net income from fiscal year 2024 to fiscal year 2025, and what reasons does its 10-K give?",
       "answer": "Tesla\u2019s net income fell by 46.50% from fiscal year 2024 to fiscal year 2025. The 10\u2011K attributes the decline to a lower income before taxes, higher effective tax rate, and increased expenses such as global AI and operational infrastructure investments, factory expansion, and higher costs related to digital assets and foreign currency fluctuations.",
-      "passed": false,
-      "problems": [
-        "figure missing: TSLA net_income growth FY2024 -> FY2025"
-      ],
+      "passed": true,
+      "problems": [],
       "refused": false,
       "refusal_reason": null,
       "stop_reason": "model finished",
-      "figures_exact": 0,
-      "figures_within_1pct": 0,
+      "figures_exact": 1,
+      "figures_within_1pct": 1,
       "figures_expected": 1,
       "citations": {
         "chunk": 3,
@@ -1111,8 +1105,8 @@
         "search_filings"
       ],
       "llm_calls": 5,
-      "tokens": 9811,
-      "seconds": 118.38,
+      "tokens": 0,
+      "seconds": 0.64,
       "error": null
     },
     {
@@ -1147,8 +1141,8 @@
         "compute_ratio"
       ],
       "llm_calls": 7,
-      "tokens": 9319,
-      "seconds": 61.52,
+      "tokens": 0,
+      "seconds": 0.04,
       "error": null
     },
     {
@@ -1179,8 +1173,8 @@
         "search_filings"
       ],
       "llm_calls": 5,
-      "tokens": 9133,
-      "seconds": 119.42,
+      "tokens": 0,
+      "seconds": 0.45,
       "error": null
     },
     {
@@ -1212,8 +1206,8 @@
         "search_filings"
       ],
       "llm_calls": 6,
-      "tokens": 10104,
-      "seconds": 62.29,
+      "tokens": 0,
+      "seconds": 0.49,
       "error": null
     },
     {
@@ -1242,8 +1236,8 @@
         "query_financials"
       ],
       "llm_calls": 3,
-      "tokens": 2920,
-      "seconds": 58.94,
+      "tokens": 0,
+      "seconds": 0.02,
       "error": null
     },
     {
@@ -1260,13 +1254,13 @@
       "figures_within_1pct": 1,
       "figures_expected": 1,
       "citations": {
-        "chunk": 1,
+        "chunk": 2,
         "sql": 0,
         "ratio": 1
       },
-      "reference_cited": false,
+      "reference_cited": true,
       "winner_first": null,
-      "dropped_citations": 2,
+      "dropped_citations": 1,
       "untraced_numbers": [],
       "tools": [
         "query_financials",
@@ -1276,8 +1270,8 @@
         "search_filings"
       ],
       "llm_calls": 7,
-      "tokens": 11812,
-      "seconds": 120.39,
+      "tokens": 0,
+      "seconds": 0.5,
       "error": null
     },
     {
@@ -1308,8 +1302,8 @@
         "search_filings"
       ],
       "llm_calls": 5,
-      "tokens": 8861,
-      "seconds": 63.71,
+      "tokens": 0,
+      "seconds": 0.52,
       "error": null
     },
     {
@@ -1326,13 +1320,13 @@
       "figures_within_1pct": 1,
       "figures_expected": 1,
       "citations": {
-        "chunk": 1,
+        "chunk": 2,
         "sql": 0,
         "ratio": 1
       },
       "reference_cited": true,
       "winner_first": null,
-      "dropped_citations": 1,
+      "dropped_citations": 0,
       "untraced_numbers": [],
       "tools": [
         "query_financials",
@@ -1340,8 +1334,8 @@
         "search_filings"
       ],
       "llm_calls": 5,
-      "tokens": 9962,
-      "seconds": 117.0,
+      "tokens": 0,
+      "seconds": 0.46,
       "error": null
     },
     {
@@ -1372,8 +1366,8 @@
         "search_filings"
       ],
       "llm_calls": 5,
-      "tokens": 8816,
-      "seconds": 62.9,
+      "tokens": 0,
+      "seconds": 0.5,
       "error": null
     },
     {
@@ -1404,8 +1398,8 @@
         "search_filings"
       ],
       "llm_calls": 5,
-      "tokens": 9676,
-      "seconds": 117.4,
+      "tokens": 0,
+      "seconds": 0.48,
       "error": null
     },
     {
@@ -1436,8 +1430,8 @@
         "search_filings"
       ],
       "llm_calls": 5,
-      "tokens": 8814,
-      "seconds": 62.75,
+      "tokens": 0,
+      "seconds": 0.46,
       "error": null
     },
     {
@@ -1470,8 +1464,8 @@
         "search_filings"
       ],
       "llm_calls": 7,
-      "tokens": 20225,
-      "seconds": 239.95,
+      "tokens": 0,
+      "seconds": 1.46,
       "error": null
     },
     {
@@ -1502,8 +1496,8 @@
         "search_filings"
       ],
       "llm_calls": 5,
-      "tokens": 12681,
-      "seconds": 180.33,
+      "tokens": 0,
+      "seconds": 1.12,
       "error": null
     },
     {
@@ -1530,8 +1524,8 @@
       "untraced_numbers": [],
       "tools": [],
       "llm_calls": 1,
-      "tokens": 892,
-      "seconds": 0.17,
+      "tokens": 0,
+      "seconds": 0.01,
       "error": null
     },
     {
@@ -1558,8 +1552,8 @@
       "untraced_numbers": [],
       "tools": [],
       "llm_calls": 1,
-      "tokens": 880,
-      "seconds": 0.15,
+      "tokens": 0,
+      "seconds": 0.0,
       "error": null
     },
     {
@@ -1588,8 +1582,8 @@
         "search_filings"
       ],
       "llm_calls": 3,
-      "tokens": 6136,
-      "seconds": 60.65,
+      "tokens": 0,
+      "seconds": 0.46,
       "error": null
     }
   ]

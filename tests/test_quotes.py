@@ -39,3 +39,12 @@ def test_full_stop_added_at_a_cut_is_ignored() -> None:
 def test_end_punctuation_rule_does_not_hide_a_changed_word() -> None:
     assert not text_supports_quote(NETWORK, "We rely on first-party technology.", min_words=3)
     assert not text_supports_quote(NETWORK, "We rely on third-party hardware.", min_words=3)
+
+
+def test_unicode_hyphens_match_the_plain_hyphen_in_the_filing() -> None:
+    """g21 (Nov 30): the model wrote 'well‑funded'; the filing has 'well-funded'."""
+    filing = "Competition continues, including the entry of new and well-funded competitors."
+    for hyphen in ("‐", "‑", "‒", "−"):
+        quote = f"including the entry of new and well{hyphen}funded competitors"
+        assert text_supports_quote(filing, quote, 3)
+    assert not text_supports_quote(filing, "the entry of new and poorly funded competitors", 3)

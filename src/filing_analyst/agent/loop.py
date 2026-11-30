@@ -12,7 +12,7 @@ from typing import Any, Protocol
 from pydantic import BaseModel
 
 from filing_analyst.agent.compose import ComposeClient, Evidence, compose_answer
-from filing_analyst.agent.tools import TOOL_SPECS, ToolOutcome, ToolRunner
+from filing_analyst.agent.tools import TOOL_SPECS, ToolOutcome, ToolRunner, sql_values
 from filing_analyst.answer import Answer, load_default_search
 from filing_analyst.config import COMPANY_LIST, Settings
 from filing_analyst.llm import CallStats, DailyBudgetExceeded, LLMClient, LLMError
@@ -113,7 +113,7 @@ def run_agent(
         messages.append(message)
         for call in message["tool_calls"]:
             name, arguments = call["function"]["name"], call["function"]["arguments"]
-            outcome = runner.run(name, arguments)
+            outcome = runner.run(name, arguments, sql_values(evidence.queries.values()))
             evidence.add(outcome)
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": outcome.text})
             step = Step(number=number, tool=name, arguments=arguments,
