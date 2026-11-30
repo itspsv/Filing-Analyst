@@ -1,4 +1,4 @@
-"""MCP server: the agent's three tools for any MCP host (Claude Desktop, Claude Code, ...).
+"""MCP server: the agent's three tools for any MCP host.
 
 The tools run through the same ToolRunner as the agent, so the rules are identical: company
 check, SQL guard (SELECT only, read-only, row limit), ratios computed in code. The host's own

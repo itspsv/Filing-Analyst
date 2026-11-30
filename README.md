@@ -51,7 +51,7 @@ Answer with checked citations -> web page (Streamlit), API (FastAPI), MCP server
 ```
 
 - Text and numbers are kept apart on purpose. Numbers always come from the database, never from the model's memory or from text.
-- The same three tools are also exposed as an MCP server, so other AI apps (like Claude Code) can use them.
+- The same three tools are also exposed as an MCP server, so other AI apps that support MCP can use them.
 
 ## 5. Results
 

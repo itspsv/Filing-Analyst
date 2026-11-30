@@ -40,7 +40,7 @@ TOLERANCE = Decimal("0.01")  # "within 1%", reported next to exact matches
 # name -> (question file, pass tolerance, report prefix)
 SETS = {
     "dev": ("agent_questions.jsonl", Decimal(0), "agent_report"),
-    "golden": ("golden.jsonl", TOLERANCE, "golden_report"),  # 1%, as CLAUDE.md section 9
+    "golden": ("golden.jsonl", TOLERANCE, "golden_report"),  # 1%, as in the project plan
 }
 # A percentage and its sign: a minus ("-" or the Unicode minus) right before the number, or a
 # word of decrease right before it ("fell by 46.50%"). Baseline Nov 30: the sign was ignored, so
