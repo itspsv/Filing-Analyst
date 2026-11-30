@@ -46,6 +46,16 @@ constraint-dependencies = [
     "sse-starlette==3.6.0",
 ]
 
+# Linux (CI, Docker) gets the CPU-only torch build: the default one pulls several GB of
+# CUDA libraries a CPU server never uses. macOS wheels are CPU-only anyway.
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = '-m "not llm"'  # real-LLM tests cost tokens: run them with `pytest -m llm`

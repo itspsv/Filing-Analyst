@@ -1,0 +1,21 @@
+# secrets and local environments
+.env
+.venv
+.git
+.github
+
+# only the 4 runtime data files go into the image
+data/*
+!data/facts.duckdb
+!data/chunks/fixed.jsonl
+!data/embeddings/fixed.npy
+!data/embeddings/fixed.json
+
+# not needed to serve answers
+tests
+evals
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.DS_Store
+CLAUDE.md

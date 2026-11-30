@@ -26,7 +26,37 @@ jobs:
       - name: Format
         run: uv run ruff format --check .
 
-      # data/ and .env are git-ignored, so CI tests the code, not the downloaded data:
+      # .env and most of data/ are git-ignored, so CI tests the code, not the downloaded data:
       # llm = real Groq calls, network = SEC website and model downloads, data = files in data/
       - name: Tests
         run: uv run pytest -m "not llm and not network and not data"
+
+  docker:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build image
+        run: docker build -t filing-analyst .
+
+      # No network: proves the models and data are inside the image.
+      - name: Search works offline
+        run: >
+          docker run --rm --network none -e SEC_USER_AGENT="CI ci@example.com" filing-analyst
+          python -c "from filing_analyst.config import Settings;
+          from filing_analyst.answer import load_default_search;
+          hits = load_default_search(Settings())('export controls', 'NVDA');
+          print(len(hits), hits[0].chunk_id); assert hits"
+
+      - name: API starts and answers /health
+        run: |
+          docker run -d --name api -p 8000:8000 -e LLM_API_KEY=ci-fake-key \
+            -e SEC_USER_AGENT="CI ci@example.com" filing-analyst
+          for i in $(seq 1 60); do
+            curl -sf localhost:8000/health && exit 0
+            sleep 2
+          done
+          docker logs api
+          exit 1

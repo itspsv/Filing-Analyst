@@ -1,8 +1,17 @@
 # secrets
 .env
 
-# data (downloaded or generated, never committed)
-data/
+# data (downloaded or generated): ignored, except the 4 files the app reads at runtime
+# (~8 MB, public SEC data), so CI and the Docker image use the data the evals measured
+data/*
+!data/facts.duckdb
+!data/chunks/
+data/chunks/*
+!data/chunks/fixed.jsonl
+!data/embeddings/
+data/embeddings/*
+!data/embeddings/fixed.npy
+!data/embeddings/fixed.json
 
 # python
 .venv/
